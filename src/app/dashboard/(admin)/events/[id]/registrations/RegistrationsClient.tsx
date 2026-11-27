@@ -120,13 +120,25 @@ export function RegistrationsClient({
 
   // Email Template & Send Ticket Modal state
   const defaultPreset = EMAIL_TEMPLATE_PRESETS[0];
-  const [selectedPresetId, setSelectedPresetId] = useState<string>("formal");
-  const [emailSubject, setEmailSubject] = useState<string>(
-    initialEmailSubject || defaultPreset.subject
-  );
-  const [emailBody, setEmailBody] = useState<string>(
-    initialEmailBody || defaultPreset.body
-  );
+  const [selectedPresetId, setSelectedPresetId] = useState<string>("formal_id");
+
+  // Dynamically adapt email subject to current event title (never hardcode to a single event like BSSN)
+  const [emailSubject, setEmailSubject] = useState<string>(() => {
+    if (!initialEmailSubject) return defaultPreset.subject;
+    if (initialEmailSubject.includes("BSSN CORE 3") && !eventTitle.toLowerCase().includes("bssn")) {
+      return defaultPreset.subject;
+    }
+    return initialEmailSubject;
+  });
+
+  // Dynamically adapt email body to current event title & location
+  const [emailBody, setEmailBody] = useState<string>(() => {
+    if (!initialEmailBody) return defaultPreset.body;
+    if (initialEmailBody.includes("BSSN CORE 3") && !eventTitle.toLowerCase().includes("bssn")) {
+      return defaultPreset.body;
+    }
+    return initialEmailBody;
+  });
   const [showTemplateEditor, setShowTemplateEditor] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
 
