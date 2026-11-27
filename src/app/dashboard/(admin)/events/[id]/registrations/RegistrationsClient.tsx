@@ -6,6 +6,10 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { EventQrModal } from "@/components/EventQrModal";
 import { PrintStickerLabelsModal } from "@/components/PrintStickerLabelsModal";
 import {
+  RegistrationSectorChart,
+  extractSectorValue,
+} from "@/components/RegistrationSectorChart";
+import {
   approveRegistration,
   bulkApproveRegistrations,
   rejectRegistration,
@@ -95,6 +99,7 @@ export function RegistrationsClient({
   const [registrations, setRegistrations] = useState(initialRegistrations);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [selectedSectorFilter, setSelectedSectorFilter] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [showEventQrModal, setShowEventQrModal] = useState(false);
@@ -151,13 +156,27 @@ export function RegistrationsClient({
 
   // Filter registrations
   const filtered = registrations.filter((reg) => {
+    const answersStr = typeof reg.answers === "string" ? reg.answers.toLowerCase() : "";
     const matchesSearch =
       reg.name.toLowerCase().includes(search.toLowerCase()) ||
       reg.email.toLowerCase().includes(search.toLowerCase()) ||
-      (reg.phone && reg.phone.includes(search));
+      (reg.phone && reg.phone.includes(search)) ||
+      answersStr.includes(search.toLowerCase());
 
     const matchesStatus = statusFilter === "ALL" || reg.status === statusFilter;
-    return matchesSearch && matchesStatus;
+
+    // Sector / Bidang Perusahaan filter
+    let matchesSector = true;
+    if (selectedSectorFilter) {
+      const regSector = extractSectorValue(reg.answers, undefined, formSchema);
+      if (selectedSectorFilter === "Lainnya / Belum Mengisi") {
+        matchesSector = !regSector || regSector === "-";
+      } else {
+        matchesSector = regSector.toLowerCase() === selectedSectorFilter.toLowerCase();
+      }
+    }
+
+    return matchesSearch && matchesStatus && matchesSector;
   });
 
   const handleSelectAll = (checked: boolean) => {
@@ -469,6 +488,15 @@ export function RegistrationsClient({
 
   return (
     <div className="space-y-6">
+      {/* Visual Analytics Chart: Proporsi Sektor / Bidang Perusahaan */}
+      <RegistrationSectorChart
+        registrations={registrations}
+        formSchema={formSchema}
+        selectedSector={selectedSectorFilter}
+        onSelectSector={setSelectedSectorFilter}
+        isOpenDefault={true}
+      />
+
       {/* Controls: Search, Filter, Bulk Actions, Email Template, Export Excel */}
       <div className="p-4 sm:p-5 rounded-3xl liquid-card flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
@@ -499,6 +527,19 @@ export function RegistrationsClient({
               <option value="REJECTED">Rejected (Ditolak)</option>
             </select>
           </div>
+
+          {/* Filter Sector Active Pill */}
+          {selectedSectorFilter && (
+            <button
+              type="button"
+              onClick={() => setSelectedSectorFilter(null)}
+              className="px-3 py-2 rounded-xl bg-[#17449A]/10 hover:bg-[#17449A]/20 text-[#17449A] border border-[#17449A]/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              title="Klik untuk menghapus filter bidang perusahaan"
+            >
+              <span className="truncate max-w-[150px]">Sektor: {selectedSectorFilter}</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
@@ -534,10 +575,10 @@ export function RegistrationsClient({
             type="button"
             onClick={() => setShowPrintLabelsModal(true)}
             className="px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-bold text-white bg-[#17449A] hover:bg-[#12367B] shadow-md shadow-[#17449A]/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-            title="Cetak Massal Label Stiker 103 (12 label per lembar: Nama & PT)"
+            title="Cetak Label Stiker Peserta: Model Roll Bluetooth 58mm (50×50 mm) atau Lembaran Stiker 103 (12/Lembar)"
           >
             <Printer className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Cetak Stiker (12/Lembar)</span>
+            <span className="truncate">Cetak Stiker (50×50 / 12 Lembar)</span>
           </button>
 
           <button
@@ -755,7 +796,7 @@ export function RegistrationsClient({
                       setShowPrintLabelsModal(true);
                     }}
                     className="p-2 rounded-xl liquid-pill text-slate-800 hover:text-[#17449A] cursor-pointer"
-                    title="Cetak Stiker Label Peserta Ini (12/Lembar)"
+                    title="Cetak Stiker Label Peserta Ini (Roll 50×50 mm / 12 Lembar)"
                   >
                     <Printer className="w-4 h-4" />
                   </button>
@@ -1007,7 +1048,7 @@ export function RegistrationsClient({
                               setSelectedIds([r.id]);
                               setShowPrintLabelsModal(true);
                             }}
-                            title="Cetak Stiker Label Peserta Ini (12/Lembar)"
+                            title="Cetak Stiker Label Peserta Ini (Roll 50×50 mm / 12 Lembar)"
                             className="p-1.5 rounded-xl liquid-pill text-slate-700 hover:text-[#17449A] cursor-pointer"
                           >
                             <Printer className="w-3.5 h-3.5" />

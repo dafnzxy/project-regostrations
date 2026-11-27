@@ -94,7 +94,7 @@ export function ScannerClient({
   const [isScanning, setIsScanning] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [autoPrint, setAutoPrint] = useState(true);
-  const [printOrientation, setPrintOrientation] = useState<"landscape" | "portrait">("landscape");
+  const [printFormat, setPrintFormat] = useState<"thermal_50x50" | "landscape" | "portrait">("thermal_50x50");
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
   // Cameras and hardware
@@ -147,9 +147,9 @@ export function ScannerClient({
     if (savedAutoPrint !== null) {
       setAutoPrint(savedAutoPrint === "true");
     }
-    const savedOrientation = localStorage.getItem("scanner_print_orientation");
-    if (savedOrientation === "portrait" || savedOrientation === "landscape") {
-      setPrintOrientation(savedOrientation);
+    const savedFormat = localStorage.getItem("scanner_print_format") || localStorage.getItem("scanner_print_orientation");
+    if (savedFormat === "thermal_50x50" || savedFormat === "portrait" || savedFormat === "landscape") {
+      setPrintFormat(savedFormat);
     }
 
     // Enumerate cameras
@@ -176,9 +176,10 @@ export function ScannerClient({
     }
   };
 
-  const handleToggleOrientation = (val: "landscape" | "portrait") => {
-    setPrintOrientation(val);
+  const handleSelectFormat = (val: "thermal_50x50" | "landscape" | "portrait") => {
+    setPrintFormat(val);
     if (typeof window !== "undefined") {
+      localStorage.setItem("scanner_print_format", val);
       localStorage.setItem("scanner_print_orientation", val);
     }
   };
@@ -272,29 +273,51 @@ export function ScannerClient({
     }
   };
 
-  // Thermal Label Print Engine (Exact 37 x 75 mm / 75 x 37 mm)
+  // Thermal Label Print Engine (Supports 50x50mm Bluetooth roll, 37x75mm portrait & 75x37mm landscape)
   const triggerPrintLabel = (name: string, company: string) => {
     if (typeof window === "undefined") return;
 
-    const widthMm = printOrientation === "portrait" ? 37 : 75;
-    const heightMm = printOrientation === "portrait" ? 75 : 37;
+    let widthMm = 50;
+    let heightMm = 50;
+    if (printFormat === "landscape") {
+      widthMm = 75;
+      heightMm = 37;
+    } else if (printFormat === "portrait") {
+      widthMm = 37;
+      heightMm = 75;
+    }
 
     const cleanName = (name || "").trim();
     const cleanCompany = (company || "").trim();
 
-    // Dynamic typography scaling based on name and company length
-    let nameFontSize = "16pt";
-    if (cleanName.length > 28) {
-      nameFontSize = "11pt";
-    } else if (cleanName.length > 18) {
-      nameFontSize = "13pt";
-    }
+    // Dynamic typography scaling based on format and text length
+    let nameFontSize = "14pt";
+    let companyFontSize = "10.5pt";
 
-    let companyFontSize = "11pt";
-    if (cleanCompany.length > 32) {
-      companyFontSize = "8.5pt";
-    } else if (cleanCompany.length > 20) {
-      companyFontSize = "9.5pt";
+    if (printFormat === "thermal_50x50") {
+      if (cleanName.length > 28) nameFontSize = "10pt";
+      else if (cleanName.length > 18) nameFontSize = "11.5pt";
+      else nameFontSize = "13.5pt";
+
+      if (cleanCompany.length > 30) companyFontSize = "8.5pt";
+      else if (cleanCompany.length > 18) companyFontSize = "9.5pt";
+      else companyFontSize = "10.5pt";
+    } else {
+      if (cleanName.length > 28) {
+        nameFontSize = "11pt";
+      } else if (cleanName.length > 18) {
+        nameFontSize = "13pt";
+      } else {
+        nameFontSize = "16pt";
+      }
+
+      if (cleanCompany.length > 32) {
+        companyFontSize = "8.5pt";
+      } else if (cleanCompany.length > 20) {
+        companyFontSize = "9.5pt";
+      } else {
+        companyFontSize = "11pt";
+      }
     }
 
     let iframe = document.getElementById("thermal-badge-print-iframe") as HTMLIFrameElement | null;
@@ -885,7 +908,7 @@ export function ScannerClient({
                   }`}
                   title={
                     autoPrint
-                      ? "Cetak Otomatis Aktif (Ukuran 37x75mm)"
+                      ? `Cetak Otomatis Aktif (${printFormat === "thermal_50x50" ? "Kotak 50x50mm" : printFormat === "landscape" ? "75x37mm" : "37x75mm"})`
                       : "Cetak Otomatis Mati"
                   }
                 >
@@ -898,7 +921,7 @@ export function ScannerClient({
                   type="button"
                   onClick={() => setShowSettingsModal(true)}
                   className="p-2 rounded-xl liquid-pill text-slate-700 hover:text-[#17449A] cursor-pointer"
-                  title="Pengaturan Ukuran Print Label (37x75mm)"
+                  title="Pengaturan Model Printer & Ukuran Label (50x50mm / 37x75mm)"
                 >
                   <Settings2 className="w-4 h-4" />
                 </button>
@@ -1332,7 +1355,7 @@ export function ScannerClient({
       </div>
 
       {/* =================================================================== */}
-      {/* MODAL PENGATURAN CETAK LABEL (37 x 75 mm)                          */}
+      {/* MODAL PENGATURAN CETAK LABEL (Roll 50x50 mm / 37 x 75 mm)           */}
       {/* =================================================================== */}
       {showSettingsModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-md animate-fade-in">
@@ -1347,7 +1370,7 @@ export function ScannerClient({
                     Pengaturan Cetak Label Badge
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Ukuran Standar: 37 x 75 mm
+                    Format: {printFormat === "thermal_50x50" ? "Roll Bluetooth 50 × 50 mm" : printFormat === "landscape" ? "Thermal 75 × 37 mm" : "Thermal 37 × 75 mm"}
                   </p>
                 </div>
               </div>
@@ -1364,52 +1387,92 @@ export function ScannerClient({
             {/* Settings Options */}
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Orientasi Kertas Thermal Printer
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  Model Printer & Ukuran Kertas Label
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
                   <button
                     type="button"
-                    onClick={() => handleToggleOrientation("landscape")}
-                    className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center gap-1 cursor-pointer transition-all ${
-                      printOrientation === "landscape"
+                    onClick={() => handleSelectFormat("thermal_50x50")}
+                    className={`w-full p-3 rounded-2xl border text-xs font-bold flex items-start gap-3 cursor-pointer transition-all text-left ${
+                      printFormat === "thermal_50x50"
                         ? "bg-[#17449A] text-white border-[#17449A] shadow-xs"
                         : "liquid-card text-slate-700 hover:border-slate-300"
                     }`}
                   >
-                    <span>Landscape (Default)</span>
-                    <span className="text-[10px] opacity-80">Lebar 75mm x Tinggi 37mm</span>
+                    <div className="p-1.5 rounded-lg bg-white/20 shrink-0 mt-0.5">
+                      <Printer className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span>Printer Thermal Bluetooth 58mm (Rekomendasi)</span>
+                        {printFormat === "thermal_50x50" && (
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        )}
+                      </div>
+                      <div className="text-[11px] opacity-80 font-medium mt-0.5">
+                        Roll Stiker Kotak <strong>50 × 50 mm</strong> (Sesuai roll stiker putih Shopee)
+                      </div>
+                    </div>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleToggleOrientation("portrait")}
-                    className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center gap-1 cursor-pointer transition-all ${
-                      printOrientation === "portrait"
-                        ? "bg-[#17449A] text-white border-[#17449A] shadow-xs"
-                        : "liquid-card text-slate-700 hover:border-slate-300"
-                    }`}
-                  >
-                    <span>Portrait</span>
-                    <span className="text-[10px] opacity-80">Lebar 37mm x Tinggi 75mm</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectFormat("landscape")}
+                      className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center gap-1 cursor-pointer transition-all text-center ${
+                        printFormat === "landscape"
+                          ? "bg-[#17449A] text-white border-[#17449A] shadow-xs"
+                          : "liquid-card text-slate-700 hover:border-slate-300"
+                      }`}
+                    >
+                      <span>Thermal Landscape</span>
+                      <span className="text-[10px] opacity-80">Lebar 75 × Tinggi 37 mm</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectFormat("portrait")}
+                      className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center gap-1 cursor-pointer transition-all text-center ${
+                        printFormat === "portrait"
+                          ? "bg-[#17449A] text-white border-[#17449A] shadow-xs"
+                          : "liquid-card text-slate-700 hover:border-slate-300"
+                      }`}
+                    >
+                      <span>Thermal Portrait</span>
+                      <span className="text-[10px] opacity-80">Lebar 37 × Tinggi 75 mm</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-                <div className="text-xs font-bold text-slate-800">
-                  Pratinjau Format Cetak (Hanya Nama & PT):
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                  <span>Pratinjau Hasil Print:</span>
+                  <span className="text-[10px] text-slate-500 font-medium">
+                    {printFormat === "thermal_50x50" ? "50 x 50 mm (Kotak)" : printFormat === "landscape" ? "75 x 37 mm" : "37 x 75 mm"}
+                  </span>
                 </div>
-                <div className="p-3 bg-white border border-slate-300 rounded-xl text-center shadow-inner">
-                  <div className="text-sm font-black text-slate-900 uppercase">
-                    BUDI SANTOSO
-                  </div>
-                  <div className="text-xs font-semibold text-slate-600 mt-0.5">
-                    PT Bank Central Asia Tbk
+                <div className="flex items-center justify-center p-2 bg-slate-100 rounded-xl">
+                  <div
+                    className={`bg-white border border-slate-300 rounded-xl text-center shadow-xs flex flex-col items-center justify-center p-3 transition-all ${
+                      printFormat === "thermal_50x50"
+                        ? "w-36 h-36"
+                        : printFormat === "landscape"
+                        ? "w-48 h-24"
+                        : "w-24 h-48"
+                    }`}
+                  >
+                    <div className="text-xs font-black text-slate-900 uppercase leading-tight">
+                      BUDI SANTOSO
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-600 mt-1 leading-tight">
+                      PT Bank Central Asia Tbk
+                    </div>
                   </div>
                 </div>
-                <p className="text-[11px] text-slate-500 pt-1">
-                  💡 Format print dirancang bersih dan minimalis sesuai permintaan, hanya memuat <strong>Nama Peserta</strong> dan <strong>PT/Perusahaan</strong> untuk disematkan di name tag / badge dada.
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  💡 Format cetak dirancang bersih dan minimalis: hanya <strong>Nama Peserta</strong> dan <strong>PT/Perusahaan</strong> untuk disematkan di name tag / badge dada tanpa URL dan tanpa tanggal browser.
                 </p>
               </div>
 

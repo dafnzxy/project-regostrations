@@ -15,6 +15,7 @@ import {
   MapPin,
   Clock,
   FileSpreadsheet,
+  PieChart,
 } from "lucide-react";
 import Link from "next/link";
 import { EventCardActions } from "./EventCardActions";
@@ -236,6 +237,15 @@ export default async function DashboardPage() {
                     >
                       <Users className="w-3.5 h-3.5 text-[#17449A] shrink-0" />
                       <span className="truncate">Data Peserta & ACC ({evt._count.registrations})</span>
+                    </Link>
+
+                    <Link
+                      href={`/dashboard/events/${evt.id}/registrations`}
+                      className="inline-flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2.5 sm:py-2 rounded-2xl text-xs font-bold text-slate-900 hover:text-[#17449A] liquid-pill"
+                      title="Lihat grafik proporsi & sortir bidang perusahaan"
+                    >
+                      <PieChart className="w-3.5 h-3.5 text-[#17449A] shrink-0" />
+                      <span className="truncate">Grafik Bidang</span>
                     </Link>
 
                     <Link
