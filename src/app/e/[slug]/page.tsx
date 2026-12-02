@@ -5,7 +5,8 @@ import { PublicNavbar } from "@/components/PublicNavbar";
 import { RegistrationForm } from "@/components/RegistrationForm";
 import { ShareEventQrButton } from "@/components/ShareEventQrButton";
 import { FormField } from "@/types";
-import { Calendar, MapPin, Users, Clock, ShieldCheck, Ticket, Crown } from "lucide-react";
+import { formatEventSchedule } from "@/lib/event-format";
+import { Calendar, MapPin, Users, Clock, ShieldCheck, Ticket, Crown, ExternalLink } from "lucide-react";
 import Image from "next/image";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: PageProps) {
 
   return {
     title: `Daftar: ${event.title} | YORINDO registration`,
-    description: event.description || `Formulir pendaftaran resmi untuk ${event.title}`,
+    description: event.subtitle || event.description || `Formulir pendaftaran resmi untuk ${event.title}`,
   };
 }
 
@@ -54,11 +55,11 @@ export default async function PublicEventPage({ params }: PageProps) {
   const vipQuotaRemaining = Math.max(0, event.vipQuota - vipRegistrationCount);
   const isOpen = event.status === "OPEN";
 
-  const formattedStartDate = new Intl.DateTimeFormat("id-ID", {
-    dateStyle: "full",
-    timeStyle: "short",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date(event.startsAt));
+  const { dateText, timeText } = formatEventSchedule(
+    event.startsAt,
+    event.endsAt,
+    event.timeLabel
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-transparent relative">
@@ -124,6 +125,11 @@ export default async function PublicEventPage({ params }: PageProps) {
                 <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight leading-snug break-words">
                   {event.title}
                 </h1>
+                {event.subtitle && (
+                  <p className="text-xs sm:text-sm font-semibold text-[#17449A]/90 leading-snug break-words">
+                    {event.subtitle}
+                  </p>
+                )}
               </div>
 
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
@@ -136,9 +142,12 @@ export default async function PublicEventPage({ params }: PageProps) {
                     <Calendar className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">Waktu Acara</div>
+                    <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">Tanggal & Jam Acara</div>
                     <div className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 break-words">
-                      {formattedStartDate}
+                      {dateText}
+                    </div>
+                    <div className="text-[11px] sm:text-xs font-semibold text-[#17449A] mt-0.5 break-words">
+                      {timeText}
                     </div>
                   </div>
                 </div>
@@ -152,6 +161,17 @@ export default async function PublicEventPage({ params }: PageProps) {
                     <div className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 break-words">
                       {event.location || "Akan diumumkan"}
                     </div>
+                    {event.locationUrl && (
+                      <a
+                        href={event.locationUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 mt-1 text-[11px] font-bold text-[#17449A] hover:underline"
+                      >
+                        <span>Buka Peta / Link Lokasi</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
                 </div>
 

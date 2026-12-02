@@ -4,7 +4,7 @@ import { getEventRegistrations } from "@/actions/registrations";
 import { RegistrationsClient } from "./RegistrationsClient";
 import { FormField } from "@/types";
 import Link from "next/link";
-import { ArrowLeft, QrCode, Sparkles, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft, QrCode, Sparkles, FileSpreadsheet, Edit3 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +50,14 @@ export default async function EventRegistrationsPage({ params }: PageProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/dashboard/events/${event.id}/edit`}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-[#17449A] bg-[#17449A]/10 hover:bg-[#17449A]/15 border border-[#17449A]/20 transition-colors"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>Edit Info & Banner</span>
+          </Link>
+
           <a
             href={`/api/events/${event.id}/export`}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 shadow-md shadow-slate-900/15 transition-all"

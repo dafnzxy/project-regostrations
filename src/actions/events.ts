@@ -4,6 +4,15 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "./auth";
 import { EMAIL_TEMPLATE_PRESETS } from "@/lib/email-templates";
+import { parseJakartaDateInput } from "@/lib/event-format";
+
+function normalizeSlug(raw: string): string {
+  return (raw || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 export async function getEvents() {
   await requireAdminAuth();
@@ -27,11 +36,14 @@ export async function getEventBySlug(slug: string) {
     select: {
       id: true,
       title: true,
+      subtitle: true,
       slug: true,
       description: true,
       location: true,
+      locationUrl: true,
       startsAt: true,
       endsAt: true,
+      timeLabel: true,
       registrationDeadline: true,
       quota: true,
       vipQuota: true,
@@ -69,11 +81,14 @@ export async function getEventById(id: string) {
 
 export async function createEvent(data: {
   title: string;
+  subtitle?: string;
   slug: string;
   description?: string;
   location?: string;
+  locationUrl?: string;
   startsAt: string;
   endsAt?: string;
+  timeLabel?: string;
   registrationDeadline?: string;
   quota: number;
   vipQuota?: number;
@@ -84,8 +99,13 @@ export async function createEvent(data: {
 }) {
   await requireAdminAuth();
 
+  const cleanSlug = normalizeSlug(data.slug);
+  if (!cleanSlug) {
+    throw new Error("Slug URL event tidak boleh kosong.");
+  }
+
   const existing = await prisma.event.findUnique({
-    where: { slug: data.slug },
+    where: { slug: cleanSlug },
   });
 
   if (existing) {
@@ -105,17 +125,24 @@ export async function createEvent(data: {
 
   const event = await prisma.event.create({
     data: {
-      title: data.title,
-      slug: data.slug.toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-"),
-      description: data.description,
-      location: data.location,
-      startsAt: new Date(data.startsAt),
-      endsAt: data.endsAt ? new Date(data.endsAt) : null,
-      registrationDeadline: data.registrationDeadline ? new Date(data.registrationDeadline) : null,
+      title: data.title.trim(),
+      subtitle: data.subtitle?.trim() || null,
+      slug: cleanSlug,
+      description: data.description?.trim() || null,
+      location: data.location?.trim() || null,
+      locationUrl: data.locationUrl?.trim() || null,
+      startsAt: parseJakartaDateInput(data.startsAt),
+      endsAt: data.endsAt ? parseJakartaDateInput(data.endsAt) : null,
+      timeLabel: data.timeLabel?.trim() || null,
+      registrationDeadline: data.registrationDeadline
+        ? parseJakartaDateInput(data.registrationDeadline)
+        : null,
       quota: data.quota || 100,
       vipQuota: data.vipQuota || 0,
       status: data.status || "OPEN",
-      posterUrl: data.posterUrl || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80",
+      posterUrl:
+        data.posterUrl ||
+        "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80",
       rsvpMode: data.rsvpMode || "MANUAL",
       formSchema: data.formSchema || defaultSchema,
       emailSubject: EMAIL_TEMPLATE_PRESETS[0].subject,
@@ -131,14 +158,18 @@ export async function updateEvent(
   id: string,
   data: {
     title?: string;
-    description?: string;
-    location?: string;
+    subtitle?: string | null;
+    slug?: string;
+    description?: string | null;
+    location?: string | null;
+    locationUrl?: string | null;
     startsAt?: string;
-    endsAt?: string;
+    endsAt?: string | null;
+    timeLabel?: string | null;
     quota?: number;
     vipQuota?: number;
     status?: string;
-    posterUrl?: string;
+    posterUrl?: string | null;
     rsvpMode?: string;
     formSchema?: string;
     emailSubject?: string;
@@ -147,16 +178,65 @@ export async function updateEvent(
 ) {
   await requireAdminAuth();
 
+  const currentEvent = await prisma.event.findUnique({
+    where: { id },
+    select: { slug: true },
+  });
+
+  if (!currentEvent) {
+    throw new Error("Event tidak ditemukan.");
+  }
+
   const updatePayload: any = {};
-  if (data.title !== undefined) updatePayload.title = data.title;
-  if (data.description !== undefined) updatePayload.description = data.description;
-  if (data.location !== undefined) updatePayload.location = data.location;
-  if (data.startsAt !== undefined) updatePayload.startsAt = new Date(data.startsAt);
-  if (data.endsAt !== undefined) updatePayload.endsAt = data.endsAt ? new Date(data.endsAt) : null;
+  if (data.title !== undefined) updatePayload.title = data.title.trim();
+  if (data.subtitle !== undefined) {
+    updatePayload.subtitle = data.subtitle ? data.subtitle.trim() : null;
+  }
+  if (data.slug !== undefined) {
+    const cleanSlug = normalizeSlug(data.slug);
+    if (!cleanSlug) {
+      throw new Error("Slug URL event tidak boleh kosong.");
+    }
+    if (cleanSlug !== currentEvent.slug) {
+      const conflict = await prisma.event.findFirst({
+        where: {
+          slug: cleanSlug,
+          NOT: { id },
+        },
+        select: { id: true },
+      });
+      if (conflict) {
+        throw new Error(
+          `Slug URL "/e/${cleanSlug}" sudah dipakai oleh event lain. Silakan pilih slug lain.`
+        );
+      }
+      updatePayload.slug = cleanSlug;
+    }
+  }
+  if (data.description !== undefined) {
+    updatePayload.description = data.description ? data.description.trim() : null;
+  }
+  if (data.location !== undefined) {
+    updatePayload.location = data.location ? data.location.trim() : null;
+  }
+  if (data.locationUrl !== undefined) {
+    updatePayload.locationUrl = data.locationUrl ? data.locationUrl.trim() : null;
+  }
+  if (data.startsAt !== undefined) {
+    updatePayload.startsAt = parseJakartaDateInput(data.startsAt);
+  }
+  if (data.endsAt !== undefined) {
+    updatePayload.endsAt = data.endsAt ? parseJakartaDateInput(data.endsAt) : null;
+  }
+  if (data.timeLabel !== undefined) {
+    updatePayload.timeLabel = data.timeLabel ? data.timeLabel.trim() : null;
+  }
   if (data.quota !== undefined) updatePayload.quota = Number(data.quota);
   if (data.vipQuota !== undefined) updatePayload.vipQuota = Number(data.vipQuota);
   if (data.status !== undefined) updatePayload.status = data.status;
-  if (data.posterUrl !== undefined) updatePayload.posterUrl = data.posterUrl;
+  if (data.posterUrl !== undefined) {
+    updatePayload.posterUrl = data.posterUrl ? data.posterUrl.trim() : null;
+  }
   if (data.rsvpMode !== undefined) updatePayload.rsvpMode = data.rsvpMode;
   if (data.formSchema !== undefined) updatePayload.formSchema = data.formSchema;
   if (data.emailSubject !== undefined) updatePayload.emailSubject = data.emailSubject;
@@ -167,9 +247,14 @@ export async function updateEvent(
     data: updatePayload,
   });
 
+  revalidatePath("/dashboard");
   revalidatePath(`/dashboard/events/${id}`);
+  revalidatePath(`/dashboard/events/${id}/edit`);
   revalidatePath(`/dashboard/events/${id}/registrations`);
   revalidatePath(`/dashboard/events/${id}/form-builder`);
+  revalidatePath(`/dashboard/events/${id}/checkin`);
+  revalidatePath(`/dashboard/events/${id}/doorprize`);
+  revalidatePath(`/e/${currentEvent.slug}`);
   revalidatePath(`/e/${updated.slug}`);
   return updated;
 }
@@ -189,12 +274,16 @@ export async function duplicateEvent(id: string) {
   const duplicated = await prisma.event.create({
     data: {
       title: `${source.title} (Salinan)`,
+      subtitle: source.subtitle,
       slug: newSlug,
       description: source.description,
       location: source.location,
+      locationUrl: source.locationUrl,
       startsAt: source.startsAt,
       endsAt: source.endsAt,
+      timeLabel: source.timeLabel,
       quota: source.quota,
+      vipQuota: source.vipQuota,
       status: "DRAFT",
       posterUrl: source.posterUrl,
       formSchema: source.formSchema,

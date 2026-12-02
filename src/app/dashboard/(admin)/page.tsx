@@ -3,6 +3,7 @@ import { checkAdminAuth } from "@/actions/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { StatusBadge } from "@/components/StatusBadge";
+import { formatEventSchedule } from "@/lib/event-format";
 import {
   Calendar,
   Users,
@@ -16,6 +17,7 @@ import {
   Clock,
   FileSpreadsheet,
   PieChart,
+  Edit3,
 } from "lucide-react";
 import Link from "next/link";
 import { EventCardActions } from "./EventCardActions";
@@ -159,11 +161,11 @@ export default async function DashboardPage() {
         ) : (
           <div className="grid grid-cols-1 gap-5">
             {events.map((evt) => {
-              const formattedDate = new Intl.DateTimeFormat("id-ID", {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: "Asia/Jakarta",
-              }).format(new Date(evt.startsAt));
+              const { dateText, timeText } = formatEventSchedule(
+                evt.startsAt,
+                evt.endsAt,
+                evt.timeLabel
+              );
 
               const quotaPercent = Math.min(
                 100,
@@ -184,14 +186,23 @@ export default async function DashboardPage() {
                         </span>
                       </div>
 
-                      <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight break-words">
-                        {evt.title}
-                      </h3>
+                      <div>
+                        <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight break-words">
+                          {evt.title}
+                        </h3>
+                        {evt.subtitle && (
+                          <p className="text-xs sm:text-sm font-medium text-[#17449A]/90 mt-0.5 break-words">
+                            {evt.subtitle}
+                          </p>
+                        )}
+                      </div>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-slate-600">
                         <span className="flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5 text-[#17449A] shrink-0" />
-                          <span>{formattedDate}</span>
+                          <span>
+                            {dateText} • {timeText}
+                          </span>
                         </span>
                         <span className="flex items-center gap-1.5">
                           <MapPin className="w-3.5 h-3.5 text-slate-900 shrink-0" />
@@ -231,6 +242,15 @@ export default async function DashboardPage() {
 
                   {/* Functional Navigation Buttons (Responsive Grid on Mobile/Tablet, Flex on Desktop) */}
                   <div className="pt-4 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
+                    <Link
+                      href={`/dashboard/events/${evt.id}/edit`}
+                      className="inline-flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2.5 sm:py-2 rounded-2xl text-xs font-bold text-[#17449A] bg-[#17449A]/10 hover:bg-[#17449A]/15 border border-[#17449A]/20 transition-colors"
+                      title="Edit judul, sub-judul, banner, deskripsi, jam, lokasi, dan link event"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-[#17449A] shrink-0" />
+                      <span className="truncate">Edit Info & Banner</span>
+                    </Link>
+
                     <Link
                       href={`/dashboard/events/${evt.id}/registrations`}
                       className="inline-flex items-center justify-center sm:justify-start gap-2 px-3.5 py-2.5 sm:py-2 rounded-2xl text-xs font-bold text-slate-900 hover:text-[#17449A] liquid-pill"

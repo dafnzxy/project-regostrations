@@ -27,12 +27,16 @@ export default function NewEventPage() {
 
   // Form states
   const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
   const [slug, setSlug] = useState("");
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
+  const [locationUrl, setLocationUrl] = useState("");
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [timeLabel, setTimeLabel] = useState("");
   const [quota, setQuota] = useState(100);
+  const [vipQuota, setVipQuota] = useState(0);
   const [posterUrl, setPosterUrl] = useState("");
   const [status, setStatus] = useState("OPEN");
   const [rsvpMode, setRsvpMode] = useState("MANUAL");
@@ -183,12 +187,16 @@ export default function NewEventPage() {
     try {
       const event = await createEvent({
         title,
+        subtitle: subtitle || undefined,
         slug,
         description,
         location,
+        locationUrl: locationUrl || undefined,
         startsAt,
         endsAt: endsAt || undefined,
+        timeLabel: timeLabel || undefined,
         quota: Number(quota),
+        vipQuota: Number(vipQuota) || 0,
         status,
         posterUrl: posterUrl || undefined,
         rsvpMode,
@@ -231,7 +239,7 @@ export default function NewEventPage() {
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Nama Event <span className="text-rose-500">*</span>
+              Nama Event (Judul Utama) <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
@@ -239,6 +247,19 @@ export default function NewEventPage() {
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
               placeholder="Contoh: Digital Transformation Summit 2026"
+              className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 placeholder-slate-400 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Sub-Judul / Tagline <span className="text-slate-400 font-medium">(Opsional)</span>
+            </label>
+            <input
+              type="text"
+              value={subtitle}
+              onChange={(e) => setSubtitle(e.target.value)}
+              placeholder="Contoh: Membangun Ekosistem Industri Cerdas & Aman 2026"
               className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 placeholder-slate-400 text-sm"
             />
           </div>
@@ -293,6 +314,20 @@ export default function NewEventPage() {
             />
           </div>
 
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Teks Jam Tampil Fleksibel{" "}
+              <span className="text-slate-400 font-medium">(Opsional)</span>
+            </label>
+            <input
+              type="text"
+              value={timeLabel}
+              onChange={(e) => setTimeLabel(e.target.value)}
+              placeholder="Kosongkan untuk otomatis, misal: 08.00 - 17.00 WIB (Open Gate 07.30)"
+              className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 placeholder-slate-400 text-sm"
+            />
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
               Kuota Maksimal Peserta <span className="text-rose-500">*</span>
@@ -309,6 +344,20 @@ export default function NewEventPage() {
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Kuota Khusus VIP{" "}
+              <span className="text-slate-400 font-medium">(Opsional, 0 = Nonaktif)</span>
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={vipQuota}
+              onChange={(e) => setVipQuota(Number(e.target.value))}
+              className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 text-sm"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
               Status Event
             </label>
             <select
@@ -324,17 +373,32 @@ export default function NewEventPage() {
 
         {/* Location & Poster Banner */}
         <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Lokasi / Venue Acara
-            </label>
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Contoh: Ballroom Hotel Grand Sahid Jaya, Jakarta"
-              className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 placeholder-slate-400 text-sm"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Lokasi / Venue Acara
+              </label>
+              <input
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Contoh: Ballroom Hotel Grand Sahid Jaya, Jakarta"
+                className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 placeholder-slate-400 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Link Lokasi / Google Maps / Zoom{" "}
+                <span className="text-slate-400 font-medium">(Opsional)</span>
+              </label>
+              <input
+                type="url"
+                value={locationUrl}
+                onChange={(e) => setLocationUrl(e.target.value)}
+                placeholder="https://maps.app.goo.gl/..."
+                className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 placeholder-slate-400 font-mono text-xs"
+              />
+            </div>
           </div>
 
           {/* File Upload Poster Banner */}

@@ -32,10 +32,13 @@ model Event {
   id                 String         @id @default(uuid())
   slug               String         @unique
   title              String
+  subtitle           String?
   description        String?
   location           String?
+  locationUrl        String?
   startsAt           DateTime
   endsAt             DateTime?
+  timeLabel          String?
   registrationDeadline DateTime?
   quota              Int            @default(100)
   vipQuota           Int            @default(0)

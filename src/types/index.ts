@@ -24,12 +24,16 @@ export interface EventWithCounts {
   id: string;
   slug: string;
   title: string;
+  subtitle: string | null;
   description: string | null;
   location: string | null;
+  locationUrl: string | null;
   startsAt: Date;
   endsAt: Date | null;
+  timeLabel: string | null;
   registrationDeadline: Date | null;
   quota: number;
+  vipQuota: number;
   status: string;
   posterUrl: string | null;
   formSchema: string;
