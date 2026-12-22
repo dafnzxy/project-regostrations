@@ -126,8 +126,9 @@ export async function testSmtpConnection(recipientEmail: string) {
   } catch (error: any) {
     console.error("Test SMTP error:", error);
     const rawMsg = error?.message || "Koneksi SMTP ditolak";
+    const isGmail = (host || "").toLowerCase().includes("gmail");
     const friendlyMsg =
-      rawMsg.includes("535") || rawMsg.includes("BadCredentials")
+      isGmail && (rawMsg.includes("535") || rawMsg.includes("BadCredentials"))
         ? "Gmail menolak password login biasa (Error 535). Anda wajib membuat 16-huruf 'Sandi Aplikasi (App Password)' di myaccount.google.com/apppasswords lalu menempelkannya ke kolom Kata Sandi SMTP."
         : rawMsg;
 

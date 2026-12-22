@@ -156,8 +156,11 @@ export async function sendRsvpEmail({
     const isRealSmtp = Boolean(smtpHost && smtpUser && smtpPass);
 
     if (isRealSmtp) {
+      const senderDomain = smtpUser.includes("@")
+        ? smtpUser.split("@")[1]
+        : "yorindoregistration.id";
       const transporter = nodemailer.createTransport({
-        name: "yorindoregistration.id",
+        name: senderDomain,
         host: smtpHost,
         port: smtpPort,
         secure: smtpPort === 465,
@@ -223,8 +226,9 @@ export async function sendRsvpEmail({
   } catch (error: any) {
     console.error("Email send error:", error);
     const rawMsg = error?.message || "Unknown error sending email";
+    const isGmail = smtpHost.toLowerCase().includes("gmail");
     const friendlyError =
-      rawMsg.includes("535") || rawMsg.includes("BadCredentials")
+      isGmail && (rawMsg.includes("535") || rawMsg.includes("BadCredentials"))
         ? "Gmail menolak password login biasa (Error 535). Harap gunakan 16-digit 'App Password' Google di menu Pengaturan Email & PIN."
         : rawMsg;
 

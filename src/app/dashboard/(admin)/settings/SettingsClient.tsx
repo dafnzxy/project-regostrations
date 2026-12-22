@@ -51,6 +51,14 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
     message: string;
   } | null>(null);
 
+  const applyHostingerPreset = () => {
+    setSmtpHost("smtp.hostinger.com");
+    setSmtpPort(465);
+    if (smtpUser) {
+      setSmtpFrom(`Yorindo Communication <${smtpUser}>`);
+    }
+  };
+
   const applyGmailPreset = () => {
     setSmtpHost("smtp.gmail.com");
     setSmtpPort(465);
@@ -145,14 +153,25 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={applyGmailPreset}
-            className="px-3.5 py-2 rounded-xl liquid-pill text-[#17449A] text-xs font-bold flex items-center gap-1.5 w-fit cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#17449A]" />
-            <span>Pakai Preset Gmail</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={applyHostingerPreset}
+              className="px-3.5 py-2 rounded-xl bg-[#17449A]/10 hover:bg-[#17449A]/15 border border-[#17449A]/20 text-[#17449A] text-xs font-bold flex items-center gap-1.5 w-fit cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#17449A]" />
+              <span>Pakai Preset Hostinger</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={applyGmailPreset}
+              className="px-3.5 py-2 rounded-xl liquid-pill text-slate-700 hover:text-[#17449A] text-xs font-bold flex items-center gap-1.5 w-fit cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-slate-700" />
+              <span>Pakai Preset Gmail</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -165,10 +184,12 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
               required
               value={smtpHost}
               onChange={(e) => setSmtpHost(e.target.value)}
-              placeholder="smtp.gmail.com"
+              placeholder="smtp.hostinger.com"
               className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs font-mono"
             />
-            <p className="text-[11px] text-slate-500 mt-1">Untuk Gmail: smtp.gmail.com</p>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Hostinger: <code>smtp.hostinger.com</code> • Gmail: <code>smtp.gmail.com</code>
+            </p>
           </div>
 
           <div>
@@ -183,7 +204,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
               placeholder="465 (SSL) atau 587 (TLS)"
               className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs font-mono"
             />
-            <p className="text-[11px] text-slate-500 mt-1">Gunakan 465 untuk SSL atau 587 untuk TLS</p>
+            <p className="text-[11px] text-slate-500 mt-1">Gunakan 465 untuk SSL (Hostinger) atau 587 untuk TLS</p>
           </div>
 
           <div>
@@ -198,25 +219,25 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
                 setSmtpUser(e.target.value);
                 if (!testEmail) setTestEmail(e.target.value);
               }}
-              placeholder="contoh: eventorganizer@gmail.com"
+              placeholder="contoh: admin@event.yorindo.com"
               className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs"
             />
           </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Kata Sandi / Google App Password (16 Karakter)
+              Kata Sandi Email / App Password
             </label>
             <input
               type="password"
               required
               value={smtpPass}
               onChange={(e) => setSmtpPass(e.target.value)}
-              placeholder="xxxx xxxx xxxx xxxx"
+              placeholder="Password email Hostinger / App Password Gmail"
               className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs font-mono"
             />
             <p className="text-[11px] text-slate-500 mt-1">
-              Bukan password akun biasa, gunakan 16-karakter App Password Google.
+              Untuk Hostinger gunakan password mailbox langsung; untuk Gmail wajib 16-karakter App Password.
             </p>
           </div>
 
