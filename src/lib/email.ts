@@ -41,6 +41,46 @@ function formatNaturalGmailHtml(text: string): string {
     .join("");
 }
 
+const MAX_RETRIES = 3;
+const BASE_DELAY_MS = 2000;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface EmailError {
+  message?: string;
+}
+
+function isRateLimitError(error: EmailError): boolean {
+  const msg = error?.message || "";
+  return (
+    msg.includes("451") ||
+    msg.includes("4.7.1") ||
+    msg.toLowerCase().includes("ratelimit") ||
+    msg.toLowerCase().includes("rate limit") ||
+    msg.toLowerCase().includes("too many")
+  );
+}
+
+function isTransientError(error: EmailError): boolean {
+  const msg = error?.message || "";
+  return (
+    isRateLimitError(error) ||
+    msg.includes("421") ||
+    msg.includes("450") ||
+    msg.includes("451") ||
+    msg.includes("452") ||
+    msg.toLowerCase().includes("temporary") ||
+    msg.toLowerCase().includes("timeout")
+  );
+}
+
+function validateEmail(email: string): boolean {
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+  return emailRegex.test(email.trim());
+}
+
 export async function sendRsvpEmail({
   registrationId,
   recipientEmail,
@@ -52,6 +92,26 @@ export async function sendRsvpEmail({
   customSubject,
   customBody,
 }: SendRsvpEmailParams) {
+  if (!validateEmail(recipientEmail)) {
+    console.error(`[EMAIL VALIDATION FAILED] Invalid email: ${recipientEmail}`);
+    const log = await prisma.emailLog.create({
+      data: {
+        registrationId,
+        recipient: recipientEmail,
+        subject: "Invalid recipient",
+        status: "FAILED",
+        error: `Format email tidak valid: ${recipientEmail}`,
+      },
+    });
+    return {
+      success: false,
+      logId: log.id,
+      error: `Format email tidak valid: ${recipientEmail}`,
+      isRealEmail: false,
+      recipientEmail,
+    };
+  }
+
   const formattedDate = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -83,7 +143,6 @@ export async function sendRsvpEmail({
     process.env.NEXT_PUBLIC_APP_URL || "https://yorindoregistration.id";
   const ticketUrl = `${appUrl}/ticket/${qrToken}`;
 
-  // Clean inline QR block without external links (avoids Newly Registered Domain spam penalty)
   const qrBlockHtml = `
     <div style="margin: 20px 0;">
       <img src="cid:qrcode_ticket" alt="Personal QR Code" width="220" height="220" style="width: 220px; height: 220px; display: block; border: 1px solid #e5e7eb; padding: 8px; border-radius: 8px; background-color: #ffffff;" />
@@ -112,13 +171,11 @@ export async function sendRsvpEmail({
     `;
   }
 
-  // Plain-text version without external newly-registered domain URLs
   const plainTextContent = resolvedBodyText.replace(
     qrPlaceholderRegex,
     `[Personal QR Code Image Attached - Registration ID: ${qrToken}]`
   );
 
-  // Create an EmailLog entry with status QUEUED
   const log = await prisma.emailLog.create({
     data: {
       registrationId,
@@ -128,7 +185,6 @@ export async function sendRsvpEmail({
     },
   });
 
-  // Query database settings first, then fallback to environment variables
   const dbSettings = await prisma.systemSetting.findUnique({
     where: { id: "default" },
   });
@@ -147,104 +203,117 @@ export async function sendRsvpEmail({
     ""
   ).replace(/\s+/g, "");
 
-  try {
-    // Generate QR code data URL
-    const qrDataUrl = await generateQrDataUrl(qrToken);
-    const qrBase64Data = qrDataUrl.replace(/^data:image\/png;base64,/, "");
-    const qrBuffer = Buffer.from(qrBase64Data, "base64");
+  let lastError: EmailError | undefined;
+  let attempt = 0;
 
-    const isRealSmtp = Boolean(smtpHost && smtpUser && smtpPass);
+  while (attempt <= MAX_RETRIES) {
+    try {
+      const qrDataUrl = await generateQrDataUrl(qrToken);
+      const qrBase64Data = qrDataUrl.replace(/^data:image\/png;base64,/, "");
+      const qrBuffer = Buffer.from(qrBase64Data, "base64");
 
-    if (isRealSmtp) {
-      const senderDomain = smtpUser.includes("@")
-        ? smtpUser.split("@")[1]
-        : "yorindoregistration.id";
-      const transporter = nodemailer.createTransport({
-        name: senderDomain,
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpPort === 465,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass,
-        },
-      });
+      const isRealSmtp = Boolean(smtpHost && smtpUser && smtpPass);
 
-      // Native Gmail-style <div dir="ltr"> wrapper (avoids promotional/marketing HTML table triggers)
-      const htmlContent = `<div dir="ltr" style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #222222; max-width: 600px;">${mainContentHtml}</div>`;
-
-      await transporter.sendMail({
-        from: {
-          name: "Yorindo Communication",
-          address: smtpUser,
-        },
-        replyTo: smtpUser,
-        to: {
-          name: recipientName,
-          address: recipientEmail,
-        },
-        subject,
-        text: plainTextContent,
-        html: htmlContent,
-        attachments: [
-          {
-            filename: `QR-Code-${qrToken.slice(0, 8)}.png`,
-            content: qrBuffer,
-            contentType: "image/png",
-            contentDisposition: "inline",
-            cid: "qrcode_ticket",
+      if (isRealSmtp) {
+        const senderDomain = smtpUser.includes("@")
+          ? smtpUser.split("@")[1]
+          : "yorindoregistration.id";
+        const transporter = nodemailer.createTransport({
+          name: senderDomain,
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: smtpUser,
+            pass: smtpPass,
           },
-        ],
+        });
+
+        const htmlContent = `<div dir="ltr" style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #222222; max-width: 600px;">${mainContentHtml}</div>`;
+
+        await transporter.sendMail({
+          from: {
+            name: "Yorindo Communication",
+            address: smtpUser,
+          },
+          replyTo: smtpUser,
+          to: {
+            name: recipientName,
+            address: recipientEmail,
+          },
+          subject,
+          text: plainTextContent,
+          html: htmlContent,
+          attachments: [
+            {
+              filename: `QR-Code-${qrToken.slice(0, 8)}.png`,
+              content: qrBuffer,
+              contentType: "image/png",
+              contentDisposition: "inline",
+              cid: "qrcode_ticket",
+            },
+          ],
+        });
+
+        console.log(
+          `[REAL EMAIL DELIVERED] To: ${recipientEmail} | Subject: ${subject}`
+        );
+      } else {
+        console.log(
+          `[SIMULATED EMAIL LOGGED] To: ${recipientEmail} | Subject: ${subject}`
+        );
+        console.log(`[SIMULATED EMAIL LOGGED] Ticket URL: ${ticketUrl}`);
+      }
+
+      await prisma.emailLog.update({
+        where: { id: log.id },
+        data: {
+          status: "SENT",
+          sentAt: new Date(),
+        },
       });
 
-      console.log(
-        `[REAL EMAIL DELIVERED] To: ${recipientEmail} | Subject: ${subject}`
-      );
-    } else {
-      console.log(
-        `[SIMULATED EMAIL LOGGED] To: ${recipientEmail} | Subject: ${subject}`
-      );
-      console.log(`[SIMULATED EMAIL LOGGED] Ticket URL: ${ticketUrl}`);
+      return {
+        success: true,
+        logId: log.id,
+        ticketUrl,
+        isRealEmail: isRealSmtp,
+        recipientEmail,
+      };
+    } catch (error) {
+      lastError = error as EmailError;
+      console.error(`Email send attempt ${attempt + 1}/${MAX_RETRIES + 1} failed:`, error);
+
+      if (attempt < MAX_RETRIES && isTransientError(lastError)) {
+        const delay = BASE_DELAY_MS * Math.pow(2, attempt);
+        console.log(`Retrying in ${delay}ms...`);
+        await sleep(delay);
+        attempt++;
+        continue;
+      }
+      break;
     }
-
-    // Update log status to SENT
-    await prisma.emailLog.update({
-      where: { id: log.id },
-      data: {
-        status: "SENT",
-        sentAt: new Date(),
-      },
-    });
-
-    return {
-      success: true,
-      logId: log.id,
-      ticketUrl,
-      isRealEmail: isRealSmtp,
-      recipientEmail,
-    };
-  } catch (error: any) {
-    console.error("Email send error:", error);
-    const rawMsg = error?.message || "Unknown error sending email";
-    const isGmail = smtpHost.toLowerCase().includes("gmail");
-    const friendlyError =
-      isGmail && (rawMsg.includes("535") || rawMsg.includes("BadCredentials"))
-        ? "Gmail menolak password login biasa (Error 535). Harap gunakan 16-digit 'App Password' Google di menu Pengaturan Email & PIN."
-        : rawMsg;
-
-    await prisma.emailLog.update({
-      where: { id: log.id },
-      data: {
-        status: "FAILED",
-        error: friendlyError,
-      },
-    });
-    return {
-      success: false,
-      logId: log.id,
-      error: friendlyError,
-      isRealEmail: false,
-      recipientEmail,
-    };
   }
+
+  const rawMsg = lastError?.message || "Unknown error sending email";
+  const isGmail = smtpHost.toLowerCase().includes("gmail");
+  const friendlyError =
+    isGmail && (rawMsg.includes("535") || rawMsg.includes("BadCredentials"))
+      ? "Gmail menolak password login biasa (Error 535). Harap gunakan 16-digit 'App Password' Google di menu Pengaturan Email & PIN."
+      : rawMsg;
+
+  await prisma.emailLog.update({
+    where: { id: log.id },
+    data: {
+      status: "FAILED",
+      error: friendlyError,
+    },
+  });
+  return {
+    success: false,
+    logId: log.id,
+    error: friendlyError,
+    isRealEmail: false,
+    recipientEmail,
+  };
 }

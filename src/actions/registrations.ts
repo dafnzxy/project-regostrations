@@ -16,6 +16,15 @@ const registrationRateLimit = new Map<
 const REG_MAX_PER_WINDOW = 10;
 const REG_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
+function validateEmail(email: string): boolean {
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+  return emailRegex.test(email.trim());
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function registerParticipant(
   slug: string,
   data: {
@@ -281,6 +290,7 @@ export async function getEventRegistrations(
   });
 }
 
+
 export async function approveRegistration(
   id: string,
   adminName: string = "Admin",
@@ -294,6 +304,10 @@ export async function approveRegistration(
   });
 
   if (!reg) throw new Error("Pendaftar tidak ditemukan");
+
+  if (!validateEmail(reg.email)) {
+    throw new Error(`Format email tidak valid: ${reg.email}`);
+  }
 
   const updated = await prisma.registration.update({
     where: { id },
@@ -325,6 +339,7 @@ export async function approveRegistration(
   return { registration: updated, emailResult };
 }
 
+
 export async function bulkApproveRegistrations(
   ids: string[],
   adminName: string = "Admin",
@@ -332,15 +347,25 @@ export async function bulkApproveRegistrations(
 ) {
   await requireAdminAuth();
 
-  for (const id of ids) {
+  const results: { id: string; success: boolean; error?: string }[] = [];
+
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
     try {
-      await approveRegistration(id, adminName, templateOverride);
-    } catch (e) {
+      const result = await approveRegistration(id, adminName, templateOverride);
+      results.push({ id, success: true });
+
+      if (i < ids.length - 1) {
+        await sleep(3000);
+      }
+    } catch (e: any) {
       console.error(`Failed to approve ${id}:`, e);
+      results.push({ id, success: false, error: e?.message || "Unknown error" });
     }
   }
+
   revalidatePath("/dashboard");
-  return { success: true, count: ids.length };
+  return { success: true, count: ids.length, results };
 }
 
 export async function rejectRegistration(id: string) {
