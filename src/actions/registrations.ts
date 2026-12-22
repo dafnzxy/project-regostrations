@@ -236,6 +236,7 @@ export async function registerParticipant(
       qrToken: registration.qrToken,
       customSubject: event.emailSubject,
       customBody: event.emailBody,
+      senderName: event.title,
     });
   }
 
@@ -329,6 +330,7 @@ export async function approveRegistration(
     qrToken: reg.qrToken,
     customSubject: templateOverride?.subject || reg.event.emailSubject,
     customBody: templateOverride?.body || reg.event.emailBody,
+    senderName: reg.event.title,
   });
 
   revalidatePath("/dashboard");
@@ -420,6 +422,7 @@ export async function resendRsvpEmail(
     qrToken: reg.qrToken,
     customSubject: templateOverride?.subject || reg.event.emailSubject,
     customBody: templateOverride?.body || reg.event.emailBody,
+    senderName: reg.event.title,
   });
 
   revalidatePath(`/dashboard/events/${reg.eventId}/registrations`);

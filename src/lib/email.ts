@@ -16,6 +16,8 @@ interface SendRsvpEmailParams {
   qrToken: string;
   customSubject?: string | null;
   customBody?: string | null;
+  senderName?: string;
+  senderEmail?: string;
 }
 
 function escapeHtml(str: string): string {
@@ -91,6 +93,8 @@ export async function sendRsvpEmail({
   qrToken,
   customSubject,
   customBody,
+  senderName,
+  senderEmail,
 }: SendRsvpEmailParams) {
   if (!validateEmail(recipientEmail)) {
     console.error(`[EMAIL VALIDATION FAILED] Invalid email: ${recipientEmail}`);
@@ -231,12 +235,15 @@ export async function sendRsvpEmail({
 
         const htmlContent = `<div dir="ltr" style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #222222; max-width: 600px;">${mainContentHtml}</div>`;
 
+        const fromName = senderName || "Yorindo Communication";
+        const fromEmail = senderEmail || smtpUser;
+
         await transporter.sendMail({
           from: {
-            name: "Yorindo Communication",
-            address: smtpUser,
+            name: fromName,
+            address: fromEmail,
           },
-          replyTo: smtpUser,
+          replyTo: fromEmail,
           to: {
             name: recipientName,
             address: recipientEmail,
