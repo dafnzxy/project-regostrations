@@ -32,12 +32,12 @@ function formatNaturalGmailHtml(text: string): string {
     .trim()
     .split(/\n\s*\n/)
     .filter(Boolean)
-    .map(
-      (paragraph) =>
-        `<div style="margin-bottom: 14px; line-height: 1.6; color: #222222; font-size: 14px;">${escapeHtml(
-          paragraph.trim()
-        ).replace(/\n/g, "<br>")}</div>`
-    )
+    .map((paragraph) => {
+      const html = escapeHtml(paragraph.trim())
+        .replace(/\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*/g, "<strong>$1</strong>")
+        .replace(/\n/g, "<br>");
+      return `<div style="margin-bottom: 14px; line-height: 1.6; color: #222222; font-size: 14px;">${html}</div>`;
+    })
     .join("");
 }
 
