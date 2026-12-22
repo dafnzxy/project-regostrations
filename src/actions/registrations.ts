@@ -356,7 +356,8 @@ export async function bulkApproveRegistrations(
       results.push({ id, success: true });
 
       if (i < ids.length - 1) {
-        await sleep(3000);
+        console.log(`[BULK APPROVE] Waiting 8s before next email... (${i + 1}/${ids.length})`);
+        await sleep(8000);
       }
     } catch (e: any) {
       console.error(`Failed to approve ${id}:`, e);

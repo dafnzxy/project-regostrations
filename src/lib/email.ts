@@ -41,8 +41,8 @@ function formatNaturalGmailHtml(text: string): string {
     .join("");
 }
 
-const MAX_RETRIES = 3;
-const BASE_DELAY_MS = 2000;
+const MAX_RETRIES = 5;
+const BASE_DELAY_MS = 5000;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -285,8 +285,10 @@ export async function sendRsvpEmail({
       console.error(`Email send attempt ${attempt + 1}/${MAX_RETRIES + 1} failed:`, error);
 
       if (attempt < MAX_RETRIES && isTransientError(lastError)) {
-        const delay = BASE_DELAY_MS * Math.pow(2, attempt);
-        console.log(`Retrying in ${delay}ms...`);
+        const baseDelay = BASE_DELAY_MS * Math.pow(2, attempt);
+        const jitter = Math.floor(Math.random() * 2000);
+        const delay = baseDelay + jitter;
+        console.log(`Retrying in ${delay}ms... (attempt ${attempt + 1}/${MAX_RETRIES})`);
         await sleep(delay);
         attempt++;
         continue;
