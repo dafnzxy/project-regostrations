@@ -36,7 +36,7 @@ export async function importDocs(
         const existing = people
           ? await tx.registration.findMany({
               where: { eventId },
-              select: { email: true, isVip: true },
+              select: { email: true, isVip: true, status: true },
             })
           : [];
         const { patch, changes, rows, warnings } = plan(

@@ -9,6 +9,8 @@ import Link from "next/link";
 interface RegistrationFormProps {
   slug: string;
   formSchema: FormField[];
+  expand?: boolean;
+  hasVip?: boolean;
   quotaRemaining: number;
   vipQuotaRemaining: number;
   isOpen: boolean;
@@ -18,6 +20,8 @@ interface RegistrationFormProps {
 export function RegistrationForm({
   slug,
   formSchema,
+  expand = false,
+  hasVip = false,
   quotaRemaining,
   vipQuotaRemaining,
   isOpen,
@@ -39,13 +43,16 @@ export function RegistrationForm({
     isVip: boolean;
   } | null>(null);
 
-  if (!isOpen || (quotaRemaining <= 0 && vipQuotaRemaining <= 0)) {
+  const full = !expand && quotaRemaining <= 0 && vipQuotaRemaining <= 0;
+  const vipAvailable = vipQuotaRemaining > 0 || (expand && hasVip);
+  const vipOnly = !expand && quotaRemaining <= 0 && vipAvailable;
+  if (!successData && (!isOpen || full)) {
     return (
       <div className="p-8 text-center liquid-card rounded-3xl border border-rose-200">
         <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
         <h3 className="text-xl font-extrabold text-slate-900 mb-2">Pendaftaran Ditutup</h3>
         <p className="text-sm text-slate-600 max-w-md mx-auto">
-          {quotaRemaining <= 0 && vipQuotaRemaining <= 0
+          {full
             ? "Mohon maaf, kuota peserta untuk event ini telah terisi penuh."
             : "Pendaftaran saat ini sedang tidak menerima peserta baru."}
         </p>
@@ -92,7 +99,7 @@ export function RegistrationForm({
         phone,
         answers: answersToSend,
         honeypot,
-        isVip,
+        isVip: vipAvailable && isVip,
       });
 
       if (!result.success) {
@@ -202,7 +209,7 @@ export function RegistrationForm({
       </div>
 
       {/* VIP Selection */}
-      {vipQuotaRemaining > 0 && (
+      {vipAvailable && (
         <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 space-y-3">
           <div className="flex items-start gap-3">
             <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -214,7 +221,7 @@ export function RegistrationForm({
                   type="checkbox"
                   checked={isVip}
                   onChange={(e) => setIsVip(e.target.checked)}
-                  disabled={vipQuotaRemaining <= 0}
+                  required={vipOnly}
                   className="accent-amber-600 w-4.5 h-4.5 rounded border-2 border-amber-300 checked:border-amber-600"
                 />
                 <div className="text-left">
@@ -222,7 +229,7 @@ export function RegistrationForm({
                     Daftar sebagai VIP
                   </span>
                   <span className="text-xs text-slate-600 block mt-0.5">
-                    {vipQuotaRemaining > 0
+                    {vipOnly ? "Kuota reguler penuh. Hanya pendaftaran VIP tersedia." : expand ? "Kuota VIP fleksibel" : vipQuotaRemaining > 0
                       ? `Kuota VIP tersisa: ${vipQuotaRemaining} kursi`
                       : "Kuota VIP penuh"}
                   </span>

@@ -36,6 +36,7 @@ export default function NewEventPage() {
   const [endsAt, setEndsAt] = useState("");
   const [timeLabel, setTimeLabel] = useState("");
   const [quota, setQuota] = useState(100);
+  const [autoCapacity, setAutoCapacity] = useState(false);
   const [vipQuota, setVipQuota] = useState(0);
   const [posterUrl, setPosterUrl] = useState("");
   const [status, setStatus] = useState("OPEN");
@@ -185,6 +186,8 @@ export default function NewEventPage() {
     setError(null);
 
     try {
+      if (!Number.isInteger(quota) || quota < 1 || !Number.isInteger(vipQuota) || vipQuota < 0 || vipQuota > quota)
+        throw new Error("Kuota VIP harus berada antara 0 dan kuota total.");
       const event = await createEvent({
         title,
         subtitle: subtitle || undefined,
@@ -197,6 +200,7 @@ export default function NewEventPage() {
         timeLabel: timeLabel || undefined,
         quota: Number(quota),
         vipQuota: Number(vipQuota) || 0,
+        autoCapacity,
         status,
         posterUrl: posterUrl || undefined,
         rsvpMode,
@@ -355,6 +359,12 @@ export default function NewEventPage() {
               className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 text-sm"
             />
           </div>
+              <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+                <input type="checkbox" checked={autoCapacity} onChange={e => setAutoCapacity(e.target.checked)} className="mt-1 accent-blue-800" />
+                <span><strong>Tambah kuota otomatis dari form publik</strong>
+                  <span className="block text-xs mt-1">Saat penuh, setiap pendaftaran baru menambah satu kursi di kategori yang dipilih, termasuk VIP jika tersedia. Aktifkan hanya jika kapasitas tempat fleksibel. Tambah manual dan impor admin selalu otomatis.</span>
+                </span>
+              </label>
 
           <div className="sm:col-span-2">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">

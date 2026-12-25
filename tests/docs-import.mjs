@@ -37,7 +37,7 @@ test("details and tables in WIB", () => {
   assert.deepEqual(plan(lines, event, [], false, true).patch, {});
   assert.equal(plan(lines, event, [], true, false).rows.length, 0);
 });
-test("skip invalid, duplicate and overflow; preserve VIP space", () => {
+test("expand for overflow, skip invalid and duplicate; preserve VIP space", () => {
   const p = plan(
     [
       ...lines,
@@ -55,9 +55,11 @@ test("skip invalid, duplicate and overflow; preserve VIP space", () => {
   );
   assert.deepEqual(
     p.rows.map((r) => r.name),
-    ["Bob", "Cat"],
+    ["Bob", "Cat", "Joe"],
   );
-  assert.equal(p.warnings.length, 5);
+  assert.equal(p.warnings.length, 4);
+  assert.equal(p.patch.quota, 4);
+  assert.equal(p.patch.vipQuota, undefined);
 });
 test("bad schedules and ambiguous columns", () => {
   for (const v of [

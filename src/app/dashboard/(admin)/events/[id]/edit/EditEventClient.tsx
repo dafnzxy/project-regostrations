@@ -52,6 +52,7 @@ interface EditableEventData {
   timeLabel: string | null;
   quota: number;
   vipQuota: number;
+  autoCapacity: boolean;
   status: string;
   posterUrl: string | null;
   rsvpMode: string;
@@ -87,6 +88,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
   );
   const [timeLabel, setTimeLabel] = useState(event.timeLabel || "");
   const [quota, setQuota] = useState<number>(event.quota || 100);
+  const [autoCapacity, setAutoCapacity] = useState(event.autoCapacity);
   const [vipQuota, setVipQuota] = useState<number>(event.vipQuota || 0);
   const [status, setStatus] = useState(event.status || "OPEN");
   const [rsvpMode, setRsvpMode] = useState(event.rsvpMode || "MANUAL");
@@ -124,6 +126,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
       timeLabel: event.timeLabel || "",
       quota: event.quota || 100,
       vipQuota: event.vipQuota || 0,
+      autoCapacity: event.autoCapacity,
       status: event.status || "OPEN",
       rsvpMode: event.rsvpMode || "MANUAL",
       posterUrl: event.posterUrl || "",
@@ -143,6 +146,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
       timeLabel,
       quota,
       vipQuota,
+      autoCapacity,
       status,
       rsvpMode,
       posterUrl,
@@ -160,6 +164,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
     timeLabel,
     quota,
     vipQuota,
+    autoCapacity,
     status,
     rsvpMode,
     posterUrl,
@@ -294,6 +299,8 @@ export function EditEventClient({ event }: EditEventClientProps) {
     setSaveSuccess(false);
 
     try {
+      if (!Number.isInteger(quota) || quota < 1 || !Number.isInteger(vipQuota) || vipQuota < 0 || vipQuota > quota)
+        throw new Error("Kuota VIP harus berada antara 0 dan kuota total.");
       const updated = await updateEvent(event.id, {
         title: title.trim(),
         subtitle: subtitle.trim() || null,
@@ -306,6 +313,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
         timeLabel: timeLabel.trim() || null,
         quota: Number(quota),
         vipQuota: Number(vipQuota) || 0,
+          autoCapacity,
         status,
         posterUrl: posterUrl.trim() || null,
         rsvpMode,
@@ -326,6 +334,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
           timeLabel: timeLabel.trim(),
           quota: Number(quota),
           vipQuota: Number(vipQuota) || 0,
+          autoCapacity,
           status,
           rsvpMode,
           posterUrl: posterUrl.trim(),
@@ -931,6 +940,12 @@ export function EditEventClient({ event }: EditEventClientProps) {
                   className="w-full px-4 py-2.5 rounded-xl liquid-input text-slate-900 text-sm"
                 />
               </div>
+              <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+                <input type="checkbox" checked={autoCapacity} onChange={e => setAutoCapacity(e.target.checked)} className="mt-1 accent-blue-800" />
+                <span><strong>Tambah kuota otomatis dari form publik</strong>
+                  <span className="block text-xs mt-1">Saat penuh, setiap pendaftaran baru menambah satu kursi di kategori yang dipilih, termasuk VIP jika tersedia. Aktifkan hanya jika kapasitas tempat fleksibel. Tambah manual dan impor admin selalu otomatis.</span>
+                </span>
+              </label>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">

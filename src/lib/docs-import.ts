@@ -1,3 +1,4 @@
+import { grow } from "./capacity.mjs";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import type { FormField } from "../types";
 
@@ -137,7 +138,7 @@ type Existing = {
 export function plan(
   lines: string[][],
   event: Existing,
-  existing: { email: string; isVip: boolean }[],
+  existing: { email: string; isVip: boolean; status?: string }[],
   details: boolean,
   people: boolean,
 ) {
@@ -152,9 +153,6 @@ export function plan(
     isVip: boolean;
   }[] = [];
   const seen = new Set(existing.map((x) => x.email.trim().toLowerCase()));
-  let vip = event.vipQuota - existing.filter((x) => x.isVip).length;
-  let regular =
-    event.quota - event.vipQuota - existing.filter((x) => !x.isVip).length;
   let header: string[] = [];
   const names = ["nama", "namalengkap", "namapeserta", "name", "fullname"];
   const emails = [
@@ -300,12 +298,6 @@ export function plan(
       skip("periksa isian " + (bad || "form"));
       continue;
     }
-    if ((isVip ? vip : regular) <= 0) {
-      skip("kuota " + (isVip ? "VIP" : "reguler") + " penuh");
-      continue;
-    }
-    if (isVip) vip--;
-    else regular--;
     seen.add(email);
     rows.push({
       name,
@@ -328,6 +320,8 @@ export function plan(
       | "location"
       | "startsAt"
       | "endsAt"
+      | "quota"
+      | "vipQuota"
       | "timeLabel"
     >
   > = {};
@@ -362,11 +356,19 @@ export function plan(
     if (end && +end !== Number(event.endsAt)) patch.endsAt = end;
     if (m && values.time !== event.timeLabel) patch.timeLabel = values.time;
   }
+  if (rows.length) {
+    const active = existing.filter(r => r.status !== "REJECTED");
+    const all = [...active, ...rows];
+    const vip = all.filter(r => r.isVip).length;
+    const next = grow(event, all.length - vip, vip);
+    if (next.quota !== event.quota) patch.quota = next.quota;
+    if (next.vipQuota !== event.vipQuota) patch.vipQuota = next.vipQuota;
+  }
   const changes = Object.entries(patch).map(([k, v]) => {
     const display = (x: unknown) =>
       x instanceof Date
         ? local(x).replace("T", " ") + " WIB"
-        : String(x || "—");
+        : String(x ?? "—");
     return {
       key: k,
       before: display(event[k as keyof Existing]),

@@ -1,3 +1,5 @@
+import { autoCapacity } from "@/lib/event-capacity";
+import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { getEventById } from "@/actions/events";
 import { EditEventClient } from "./EditEventClient";
@@ -29,6 +31,7 @@ export default async function EditEventPage({ params }: PageProps) {
         startsAt: event.startsAt.toISOString(),
         endsAt: event.endsAt ? event.endsAt.toISOString() : null,
         timeLabel: event.timeLabel,
+        autoCapacity: await autoCapacity(prisma, event.id),
         quota: event.quota,
         vipQuota: event.vipQuota,
         status: event.status,

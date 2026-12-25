@@ -52,9 +52,15 @@ model Event {
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
+  autoCapacityPolicy EventAutoCapacity?
   registrations      Registration[]
   prizes             Prize[]
   prizeDraws         PrizeDraw[]
+}
+
+model EventAutoCapacity {
+  eventId String @id
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 }
 
 model Registration {

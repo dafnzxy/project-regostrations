@@ -116,6 +116,7 @@ export function RegistrationsClient({
   const [newPhone, setNewPhone] = useState("");
   const [newCompany, setNewCompany] = useState("");
   const [newJobTitle, setNewJobTitle] = useState("");
+  const [adding, setAdding] = useState(false);
   const [newIsVip, setNewIsVip] = useState(false);
 
   // Email Template & Send Ticket Modal state
@@ -393,6 +394,8 @@ export function RegistrationsClient({
 
   const handleAddManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (adding) return;
+    setAdding(true);
     try {
       const answers: Record<string, any> = {};
       const companyVal = newCompany.trim();
@@ -435,13 +438,17 @@ export function RegistrationsClient({
         }
       }
 
-      await addManualAttendee(eventId, {
+      const added = await addManualAttendee(eventId, {
         name: newName,
         email: newEmail,
         phone: newPhone,
         answers,
         isVip: newIsVip,
       });
+      if ("error" in added) { alert(added.error); return; }
+      setSearch("");
+      setStatusFilter("ALL");
+      setSelectedSectorFilter(null);
       setShowAddModal(false);
       setNewName("");
       setNewEmail("");
@@ -452,6 +459,8 @@ export function RegistrationsClient({
       router.refresh();
     } catch (e: any) {
       alert("Gagal menambah peserta: " + e.message);
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -1483,6 +1492,7 @@ export function RegistrationsClient({
                 />
               </div>
 
+              <p className="text-xs text-blue-800">Jika penuh, kuota kategori peserta ini otomatis bertambah.</p>
               {vipQuota > 0 && (
                 <div className="p-3 rounded-xl bg-amber-50/90 border border-amber-200">
                   <label className="flex items-center gap-2 cursor-pointer">
@@ -1509,10 +1519,10 @@ export function RegistrationsClient({
                   Batal
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={adding}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#17449A] hover:bg-[#12367B] shadow-md shadow-[#17449A]/20 cursor-pointer"
                 >
-                  Tambah & Setujui
+                  {adding ? "Menyimpan…" : "Tambah & Setujui"}
                 </button>
               </div>
             </form>

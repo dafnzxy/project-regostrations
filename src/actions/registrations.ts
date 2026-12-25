@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { lockEvent, reserve } from "@/lib/event-capacity";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { sendRsvpEmail } from "@/lib/email";
@@ -100,129 +101,97 @@ export async function registerParticipant(
     };
   }
 
-  const event = await prisma.event.findUnique({
-    where: { slug },
-    include: {
-      _count: {
-        select: { registrations: true },
-      },
-    },
-  });
+  const result = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Event" WHERE slug = ${slug} FOR UPDATE`;
+    const event = await tx.event.findUnique({ where: { slug } });
+    if (!event) {
+      return { success: false, message: "Event tidak ditemukan." };
+    }
 
-  if (!event) {
-    return { success: false, message: "Event tidak ditemukan." };
-  }
-
-  if (event.status !== "OPEN") {
-    return {
-      success: false,
-      message: "Pendaftaran untuk event ini sedang ditutup atau belum dibuka.",
-    };
-  }
-
-  if (event.registrationDeadline && new Date() > new Date(event.registrationDeadline)) {
-    return {
-      success: false,
-      message: "Batas waktu pendaftaran untuk event ini telah berakhir.",
-    };
-  }
-
-  // Check VIP quota if registering as VIP
-  const isVipRegistration = data.isVip === true;
-  if (isVipRegistration) {
-    if (event.vipQuota <= 0) {
+    if (event.status !== "OPEN") {
       return {
         success: false,
-        message: "Event ini tidak memiliki kuota VIP.",
+        message: "Pendaftaran untuk event ini sedang ditutup atau belum dibuka.",
       };
     }
-    const vipCount = await prisma.registration.count({
-      where: {
-        eventId: event.id,
-        isVip: true,
-      },
-    });
-    if (vipCount >= event.vipQuota) {
-      return {
-        success: false,
-        message: "Mohon maaf, kuota VIP untuk event ini sudah penuh.",
-      };
-    }
-  } else {
-    // Check regular quota (total quota - VIP quota)
-    const regularQuota = event.quota - event.vipQuota;
-    const regularCount = await prisma.registration.count({
-      where: {
-        eventId: event.id,
-        isVip: false,
-      },
-    });
-    if (regularCount >= regularQuota) {
-      return {
-        success: false,
-        message: "Mohon maaf, kuota peserta biasa untuk event ini sudah penuh.",
-      };
-    }
-  }
 
-  // 4. Server-side validation of required custom fields from formSchema
-  try {
-    const schemaFields: FormField[] = JSON.parse(event.formSchema || "[]");
-    const answersObj = data.answers || {};
-    for (const field of schemaFields) {
-      if (field.required) {
-        const val = answersObj[field.id];
-        const isEmpty =
-          val === undefined ||
-          val === null ||
-          (typeof val === "string" && val.trim() === "") ||
-          (Array.isArray(val) && val.length === 0);
-        if (isEmpty) {
-          return {
-            success: false,
-            message: `Kolom "${field.label}" wajib diisi.`,
-          };
+    if (event.registrationDeadline && new Date() > new Date(event.registrationDeadline)) {
+      return {
+        success: false,
+        message: "Batas waktu pendaftaran untuk event ini telah berakhir.",
+      };
+    }
+
+    const isVipRegistration = data.isVip === true;
+    if (isVipRegistration && event.vipQuota <= 0)
+      return { success: false, message: "Event ini tidak memiliki kuota VIP." };
+
+    // 4. Server-side validation of required custom fields from formSchema
+    try {
+      const schemaFields: FormField[] = JSON.parse(event.formSchema || "[]");
+      const answersObj = data.answers || {};
+      for (const field of schemaFields) {
+        if (field.required) {
+          const val = answersObj[field.id];
+          const isEmpty =
+            val === undefined ||
+            val === null ||
+            (typeof val === "string" && val.trim() === "") ||
+            (Array.isArray(val) && val.length === 0);
+          if (isEmpty) {
+            return {
+              success: false,
+              message: `Kolom "${field.label}" wajib diisi.`,
+            };
+          }
         }
       }
+    } catch {
+      // Ignore malformed schema JSON
     }
-  } catch {
-    // Ignore malformed schema JSON
-  }
 
-  // Check duplicate email
-  const existing = await prisma.registration.findFirst({
-    where: {
-      eventId: event.id,
-      email: {
-        equals: cleanEmail,
-        mode: "insensitive",
+    // Check duplicate email
+    const existing = await tx.registration.findFirst({
+      where: {
+        eventId: event.id,
+        email: {
+          equals: cleanEmail,
+          mode: "insensitive",
+        },
       },
-    },
+    });
+
+    if (existing) {
+      return {
+        success: false,
+        message: "Email ini sudah terdaftar pada event ini. Silakan periksa kotak masuk email Anda.",
+      };
+    }
+
+    const isAutoSend = event.rsvpMode === "AUTO";
+    const initialStatus = isAutoSend ? "APPROVED" : "PENDING";
+
+    if (!(await reserve(tx, event, isVipRegistration, false))) {
+      return { success: false, message: isVipRegistration ? "Kuota VIP penuh." : "Kuota reguler penuh." };
+    }
+    const registration = await tx.registration.create({
+      data: {
+        eventId: event.id,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        answers: serializedAnswers,
+        status: initialStatus,
+        isVip: isVipRegistration,
+        approvedBy: isAutoSend ? "SYSTEM_AUTO_SEND" : null,
+        approvedAt: isAutoSend ? new Date() : null,
+      },
+    });
+
+    return { event, registration, isAutoSend, initialStatus, isVipRegistration };
   });
-
-  if (existing) {
-    return {
-      success: false,
-      message: "Email ini sudah terdaftar pada event ini. Silakan periksa kotak masuk email Anda.",
-    };
-  }
-
-  const isAutoSend = event.rsvpMode === "AUTO";
-  const initialStatus = isAutoSend ? "APPROVED" : "PENDING";
-
-  const registration = await prisma.registration.create({
-    data: {
-      eventId: event.id,
-      name: cleanName,
-      email: cleanEmail,
-      phone: cleanPhone,
-      answers: serializedAnswers,
-      status: initialStatus,
-      isVip: isVipRegistration,
-      approvedBy: isAutoSend ? "SYSTEM_AUTO_SEND" : null,
-      approvedAt: isAutoSend ? new Date() : null,
-    },
-  });
+  if (!result.registration) return { success: false, message: result.message };
+  const { event, registration, isAutoSend, initialStatus, isVipRegistration } = result;
 
   // If auto-send is active, send RSVP email immediately
   if (isAutoSend) {
@@ -310,13 +279,10 @@ export async function approveRegistration(
     throw new Error(`Format email tidak valid: ${reg.email}`);
   }
 
-  const updated = await prisma.registration.update({
-    where: { id },
-    data: {
+  const updated = await activate(id, {
       status: "APPROVED",
       approvedBy: adminName,
       approvedAt: new Date(),
-    },
   });
 
   // Send RSVP email with QR code
@@ -620,13 +586,7 @@ export async function validateAndCheckIn(eventId: string, rawQrInput: string) {
 export async function manualCheckInById(registrationId: string) {
   await requireAdminAuth();
 
-  const reg = await prisma.registration.update({
-    where: { id: registrationId },
-    data: {
-      status: "CHECKED_IN",
-      checkedInAt: new Date(),
-    },
-  });
+  const reg = await activate(registrationId, { status: "CHECKED_IN", checkedInAt: new Date() });
   revalidatePath("/dashboard");
   revalidatePath(`/dashboard/events/${reg.eventId}/checkin`);
   revalidatePath(`/dashboard/events/${reg.eventId}/registrations`);
@@ -648,23 +608,45 @@ export async function addManualAttendee(
 ) {
   await requireAdminAuth();
 
-  const reg = await prisma.registration.create({
-    data: {
-      eventId,
-      name: data.name.trim(),
-      email: data.email.toLowerCase().trim(),
-      phone: data.phone?.trim() || null,
-      answers: JSON.stringify(data.answers || {}),
-      status: data.status || "APPROVED",
-      isVip: data.isVip || false,
-      approvedBy: "Manual Admin Input",
-      approvedAt: new Date(),
-    },
+  const email = data.email.trim().toLowerCase();
+  if (!data.name.trim() || !validateEmail(email)) return { error: "Periksa nama dan email peserta." };
+  const reg = await prisma.$transaction(async tx => {
+    const event = await lockEvent(tx, eventId);
+    const duplicate = await tx.registration.findFirst({
+      where: { eventId, email: { equals: email, mode: "insensitive" } },
+    });
+    if (duplicate) return { error: "Email sudah terdaftar di event ini. Cari peserta di semua status." };
+    await reserve(tx, event, !!data.isVip, true);
+    return tx.registration.create({
+      data: {
+        eventId,
+        name: data.name.trim(),
+        email,
+        phone: data.phone?.trim() || null,
+        answers: JSON.stringify(data.answers || {}),
+        status: data.status || "APPROVED",
+        isVip: data.isVip || false,
+        approvedBy: "Manual Admin Input",
+        approvedAt: new Date(),
+      },
+    });
   });
+  if ("error" in reg) return reg;
+  revalidatePath("/e/[slug]", "page");
 
   revalidatePath("/dashboard");
   revalidatePath(`/dashboard/events/${eventId}/registrations`);
   revalidatePath(`/dashboard/events/${eventId}/checkin`);
   revalidatePath(`/dashboard/events/${eventId}/doorprize`);
   return reg;
+}
+
+async function activate(id: string, data: {status: string; approvedBy?: string; approvedAt?: Date; checkedInAt?: Date}) {
+  return prisma.$transaction(async tx => {
+    const target = await tx.registration.findUniqueOrThrow({ where: { id }, select: { eventId: true } });
+    const event = await lockEvent(tx, target.eventId);
+    const current = await tx.registration.findUniqueOrThrow({ where: { id } });
+    if (current.status === "REJECTED") await reserve(tx, event, current.isVip, true);
+    return tx.registration.update({ where: { id }, data });
+  });
 }

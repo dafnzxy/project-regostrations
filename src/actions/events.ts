@@ -1,5 +1,6 @@
 "use server";
 
+import { lockEvent, occupancy, setAutoCapacity } from "@/lib/event-capacity";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "./auth";
@@ -22,7 +23,7 @@ export async function getEvents() {
     include: {
       _count: {
         select: {
-          registrations: true,
+          registrations: { where: { status: { not: "REJECTED" } } },
           prizes: true,
         },
       },
@@ -53,7 +54,7 @@ export async function getEventBySlug(slug: string) {
       rsvpMode: true,
       _count: {
         select: {
-          registrations: true,
+          registrations: { where: { status: { not: "REJECTED" } } },
         },
       },
     },
@@ -68,7 +69,7 @@ export async function getEventById(id: string) {
     include: {
       _count: {
         select: {
-          registrations: true,
+          registrations: { where: { status: { not: "REJECTED" } } },
           prizes: true,
         },
       },
@@ -92,6 +93,7 @@ export async function createEvent(data: {
   registrationDeadline?: string;
   quota: number;
   vipQuota?: number;
+  autoCapacity?: boolean;
   status: string;
   posterUrl?: string;
   rsvpMode: string;
@@ -123,31 +125,36 @@ export async function createEvent(data: {
     },
   ]);
 
-  const event = await prisma.event.create({
-    data: {
-      title: data.title.trim(),
-      subtitle: data.subtitle?.trim() || null,
-      slug: cleanSlug,
-      description: data.description?.trim() || null,
-      location: data.location?.trim() || null,
-      locationUrl: data.locationUrl?.trim() || null,
-      startsAt: parseJakartaDateInput(data.startsAt),
-      endsAt: data.endsAt ? parseJakartaDateInput(data.endsAt) : null,
-      timeLabel: data.timeLabel?.trim() || null,
-      registrationDeadline: data.registrationDeadline
-        ? parseJakartaDateInput(data.registrationDeadline)
-        : null,
-      quota: data.quota || 100,
-      vipQuota: data.vipQuota || 0,
-      status: data.status || "OPEN",
-      posterUrl:
-        data.posterUrl ||
-        "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80",
-      rsvpMode: data.rsvpMode || "MANUAL",
-      formSchema: data.formSchema || defaultSchema,
-      emailSubject: EMAIL_TEMPLATE_PRESETS[0].subject,
-      emailBody: EMAIL_TEMPLATE_PRESETS[0].body,
-    },
+  checkQuota(data.quota, data.vipQuota ?? 0);
+  const event = await prisma.$transaction(async tx => {
+    const created = await tx.event.create({
+      data: {
+        title: data.title.trim(),
+        subtitle: data.subtitle?.trim() || null,
+        slug: cleanSlug,
+        description: data.description?.trim() || null,
+        location: data.location?.trim() || null,
+        locationUrl: data.locationUrl?.trim() || null,
+        startsAt: parseJakartaDateInput(data.startsAt),
+        endsAt: data.endsAt ? parseJakartaDateInput(data.endsAt) : null,
+        timeLabel: data.timeLabel?.trim() || null,
+        registrationDeadline: data.registrationDeadline
+          ? parseJakartaDateInput(data.registrationDeadline)
+          : null,
+        quota: data.quota || 100,
+        vipQuota: data.vipQuota || 0,
+        status: data.status || "OPEN",
+        posterUrl:
+          data.posterUrl ||
+          "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80",
+        rsvpMode: data.rsvpMode || "MANUAL",
+        formSchema: data.formSchema || defaultSchema,
+        emailSubject: EMAIL_TEMPLATE_PRESETS[0].subject,
+        emailBody: EMAIL_TEMPLATE_PRESETS[0].body,
+      },
+    });
+    if (data.autoCapacity === true) await setAutoCapacity(tx, created.id, true);
+    return created;
   });
 
   revalidatePath("/dashboard");
@@ -168,6 +175,7 @@ export async function updateEvent(
     timeLabel?: string | null;
     quota?: number;
     vipQuota?: number;
+    autoCapacity?: boolean;
     status?: string;
     posterUrl?: string | null;
     rsvpMode?: string;
@@ -242,9 +250,18 @@ export async function updateEvent(
   if (data.emailSubject !== undefined) updatePayload.emailSubject = data.emailSubject;
   if (data.emailBody !== undefined) updatePayload.emailBody = data.emailBody;
 
-  const updated = await prisma.event.update({
-    where: { id },
-    data: updatePayload,
+  const updated = await prisma.$transaction(async tx => {
+    const current = await lockEvent(tx, id);
+    if (data.quota !== undefined || data.vipQuota !== undefined) {
+      const quota = data.quota ?? current.quota;
+      const vip = data.vipQuota ?? current.vipQuota;
+      checkQuota(quota, vip);
+      const used = await occupancy(tx, id);
+      if (vip < used.vip || quota - vip < used.regular)
+        throw new Error("Kuota lebih kecil dari jumlah peserta aktif. Muat ulang dan cek kursi reguler serta VIP.");
+    }
+    if (typeof data.autoCapacity === "boolean") await setAutoCapacity(tx, id, data.autoCapacity);
+    return tx.event.update({ where: { id }, data: updatePayload });
   });
 
   revalidatePath("/dashboard");
@@ -318,4 +335,9 @@ export async function deleteEvent(id: string) {
 
   revalidatePath("/dashboard");
   return deleted;
+}
+
+function checkQuota(total: number, vip: number) {
+  if (!Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(vip) || vip < 0 || vip > total)
+    throw new Error("Periksa kuota total dan kuota VIP.");
 }

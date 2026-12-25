@@ -12,6 +12,8 @@ const names: Record<string, string> = {
   description: "Deskripsi",
   startsAt: "Mulai",
   endsAt: "Selesai",
+  quota: "Kuota total",
+  vipQuota: "Kuota VIP",
   timeLabel: "Label waktu",
 };
 const button =
@@ -160,7 +162,7 @@ export function DocsImport({
             </label>
           </div>
           <p className="text-xs">
-            Peserta baru berstatus Pending. Data peserta lama tidak ditimpa.
+            Kuota otomatis bertambah sesuai kebutuhan saat disimpan. Peserta baru berstatus Pending. Data peserta lama tidak ditimpa.
             Tidak ada email atau WhatsApp yang dikirim.
           </p>
           <button

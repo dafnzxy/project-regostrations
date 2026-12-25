@@ -1,3 +1,5 @@
+import { autoCapacity, occupancy } from "@/lib/event-capacity";
+import { seats } from "@/lib/capacity.mjs";
 import { notFound } from "next/navigation";
 import { getEventBySlug } from "@/actions/events";
 import { prisma } from "@/lib/prisma";
@@ -35,13 +37,10 @@ export default async function PublicEventPage({ params }: PageProps) {
     notFound();
   }
 
-  // Get VIP registration count
-  const vipRegistrationCount = await prisma.registration.count({
-    where: {
-      eventId: event.id,
-      isVip: true,
-    },
-  });
+  const [used, expand] = await Promise.all([
+    occupancy(prisma, event.id), autoCapacity(prisma, event.id),
+  ]);
+  const free = seats(event, used.regular, used.vip);
 
   let parsedFormSchema: FormField[] = [];
   try {
@@ -50,10 +49,12 @@ export default async function PublicEventPage({ params }: PageProps) {
     parsedFormSchema = [];
   }
 
-  const registeredCount = event._count.registrations;
-  const quotaRemaining = Math.max(0, event.quota - registeredCount);
-  const vipQuotaRemaining = Math.max(0, event.vipQuota - vipRegistrationCount);
-  const isOpen = event.status === "OPEN";
+  const quotaRemaining = free.regular + free.vip;
+  const isOpen = event.status === "OPEN" &&
+    (!event.registrationDeadline || event.registrationDeadline >= new Date()) &&
+    (expand || quotaRemaining > 0);
+  const availability = expand ? "Kuota fleksibel" : free.regular + " reguler" +
+    (event.vipQuota ? " • " + free.vip + " VIP" : "");
 
   const { dateText, timeText } = formatEventSchedule(
     event.startsAt,
@@ -118,7 +119,7 @@ export default async function PublicEventPage({ params }: PageProps) {
                   </span>
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80">
                     <Users className="w-3 h-3 text-[#17449A]" />
-                    <span>{quotaRemaining} kursi tersisa</span>
+                    <span>{availability}</span>
                   </span>
                   <ShareEventQrButton slug={event.slug} eventTitle={event.title} />
                 </div>
@@ -182,7 +183,7 @@ export default async function PublicEventPage({ params }: PageProps) {
                   <div className="min-w-0">
                     <div className="text-[11px] sm:text-xs text-slate-500 font-semibold">Sisa Kuota Kursi</div>
                     <div className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5">
-                      {quotaRemaining} kursi tersisa{" "}
+                      {availability}{" "}
                       <span className="text-xs text-slate-500 font-normal">
                         (dari {event.quota})
                       </span>
@@ -231,8 +232,10 @@ export default async function PublicEventPage({ params }: PageProps) {
               <RegistrationForm
                 slug={event.slug}
                 formSchema={parsedFormSchema}
-                quotaRemaining={quotaRemaining}
-                vipQuotaRemaining={vipQuotaRemaining}
+                quotaRemaining={free.regular}
+                expand={expand}
+                hasVip={event.vipQuota > 0}
+                vipQuotaRemaining={free.vip}
                 isOpen={isOpen}
                 rsvpMode={event.rsvpMode}
               />
