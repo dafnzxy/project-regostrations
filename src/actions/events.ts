@@ -1,6 +1,7 @@
 "use server";
 
-import { lockEvent, occupancy, setAutoCapacity } from "@/lib/event-capacity";
+import { reconcileCapacity } from "@/lib/capacity.mjs";
+import { autoCapacity, lockEvent, occupancy, setAutoCapacity } from "@/lib/event-capacity";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "./auth";
@@ -176,6 +177,7 @@ export async function updateEvent(
     quota?: number;
     vipQuota?: number;
     autoCapacity?: boolean;
+    capacitySnapshot?: { quota: number; vipQuota: number; status: string; autoCapacity: boolean };
     status?: string;
     posterUrl?: string | null;
     rsvpMode?: string;
@@ -239,9 +241,6 @@ export async function updateEvent(
   if (data.timeLabel !== undefined) {
     updatePayload.timeLabel = data.timeLabel ? data.timeLabel.trim() : null;
   }
-  if (data.quota !== undefined) updatePayload.quota = Number(data.quota);
-  if (data.vipQuota !== undefined) updatePayload.vipQuota = Number(data.vipQuota);
-  if (data.status !== undefined) updatePayload.status = data.status;
   if (data.posterUrl !== undefined) {
     updatePayload.posterUrl = data.posterUrl ? data.posterUrl.trim() : null;
   }
@@ -252,18 +251,27 @@ export async function updateEvent(
 
   const updated = await prisma.$transaction(async tx => {
     const current = await lockEvent(tx, id);
-    if (data.quota !== undefined || data.vipQuota !== undefined) {
-      const quota = data.quota ?? current.quota;
-      const vip = data.vipQuota ?? current.vipQuota;
-      checkQuota(quota, vip);
+    const enabled = await autoCapacity(tx, id);
+    const editingCapacity = data.quota !== undefined || data.vipQuota !== undefined || data.autoCapacity !== undefined;
+    if (editingCapacity) {
       const used = await occupancy(tx, id);
-      if (vip < used.vip || quota - vip < used.regular)
-        throw new Error("Kuota lebih kecil dari jumlah peserta aktif. Muat ulang dan cek kursi reguler serta VIP.");
+      const decision = reconcileCapacity({ ...current, autoCapacity: enabled }, data, used);
+      if (!decision.next) return { ...current, autoCapacity: enabled, capacityIssue: decision.issue };
+      const next = decision.next;
+      checkQuota(next.quota, next.vipQuota);
+      updatePayload.quota = next.quota;
+      updatePayload.vipQuota = next.vipQuota;
+      updatePayload.status = next.status;
+      if (next.autoCapacity !== enabled) await setAutoCapacity(tx, id, next.autoCapacity === true);
+      const saved = await tx.event.update({ where: { id }, data: updatePayload });
+      return { ...saved, autoCapacity: next.autoCapacity === true, capacityIssue: null };
     }
-    if (typeof data.autoCapacity === "boolean") await setAutoCapacity(tx, id, data.autoCapacity);
-    return tx.event.update({ where: { id }, data: updatePayload });
+    if (data.status !== undefined) updatePayload.status = data.status;
+    const saved = await tx.event.update({ where: { id }, data: updatePayload });
+    return { ...saved, autoCapacity: enabled, capacityIssue: null };
   });
 
+  if (updated.capacityIssue) return updated;
   revalidatePath("/dashboard");
   revalidatePath(`/dashboard/events/${id}`);
   revalidatePath(`/dashboard/events/${id}/edit`);

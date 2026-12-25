@@ -301,7 +301,12 @@ export function EditEventClient({ event }: EditEventClientProps) {
     try {
       if (!Number.isInteger(quota) || quota < 1 || !Number.isInteger(vipQuota) || vipQuota < 0 || vipQuota > quota)
         throw new Error("Kuota VIP harus berada antara 0 dan kuota total.");
+      const saved = JSON.parse(savedSnapshot);
       const updated = await updateEvent(event.id, {
+        capacitySnapshot: {
+          quota: saved.quota, vipQuota: saved.vipQuota,
+          autoCapacity: saved.autoCapacity, status: saved.status,
+        },
         title: title.trim(),
         subtitle: subtitle.trim() || null,
         slug: cleanSlug,
@@ -313,12 +318,32 @@ export function EditEventClient({ event }: EditEventClientProps) {
         timeLabel: timeLabel.trim() || null,
         quota: Number(quota),
         vipQuota: Number(vipQuota) || 0,
-          autoCapacity,
+        autoCapacity,
         status,
         posterUrl: posterUrl.trim() || null,
         rsvpMode,
       });
 
+      const latest = {
+        quota: updated.quota, vipQuota: updated.vipQuota,
+        autoCapacity: updated.autoCapacity, status: updated.status,
+      };
+      if (updated.capacityIssue) {
+        if (saved.quota !== latest.quota || saved.vipQuota !== latest.vipQuota ||
+            saved.autoCapacity !== latest.autoCapacity || saved.status !== latest.status) {
+          setQuota(latest.quota);
+          setVipQuota(latest.vipQuota);
+          setAutoCapacity(latest.autoCapacity);
+          setStatus(latest.status);
+          setSavedSnapshot(JSON.stringify({ ...saved, ...latest }));
+        }
+        setError(updated.capacityIssue);
+        return;
+      }
+      setQuota(latest.quota);
+      setVipQuota(latest.vipQuota);
+      setAutoCapacity(latest.autoCapacity);
+      setStatus(latest.status);
       setSlug(updated.slug);
       setUnlockSlug(false);
       setSavedSnapshot(
@@ -332,10 +357,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
           startsAt,
           endsAt,
           timeLabel: timeLabel.trim(),
-          quota: Number(quota),
-          vipQuota: Number(vipQuota) || 0,
-          autoCapacity,
-          status,
+          ...latest,
           rsvpMode,
           posterUrl: posterUrl.trim(),
         })
@@ -1058,7 +1080,7 @@ export function EditEventClient({ event }: EditEventClientProps) {
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">
                   <Users className="w-3 h-3 text-[#17449A]" />
                   <span>
-                    {Math.max(0, quota - event.registrationsCount)} kursi tersisa
+                    {autoCapacity ? "Kuota fleksibel" : Math.max(0, quota - event.registrationsCount) + " kursi tersisa"}
                   </span>
                 </span>
                 {vipQuota > 0 && (
