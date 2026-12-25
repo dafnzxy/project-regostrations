@@ -125,11 +125,11 @@ git push origin main
 | Nama Variabel (`Key`) | Nilai (`Value`) | Keterangan |
 | :--- | :--- | :--- |
 | `DATABASE_URL` | `postgresql://...` | Connection string PostgreSQL dari Neon / Supabase |
-| `AUTH_SECRET` | `rahasia-super-aman-eventpass-2026-xyz` | Kunci rahasia enkripsi token login Admin (bebas, minimal 32 karakter) |
+| `AUTH_SECRET` | `<set in Vercel>` | Kunci rahasia enkripsi token login Admin (bebas, minimal 32 karakter) |
 | `SMTP_HOST` | `smtp.gmail.com` | Server SMTP Google |
 | `SMTP_PORT` | `587` | Port TLS Gmail |
 | `SMTP_USER` | `daffaabdulj@gmail.com` | Email pengirim tiket |
-| `SMTP_PASS` | `cxsjakwtzjudhfhf` | 16-digit Google App Password kamu |
+| `SMTP_PASS` | `<set in Vercel>` | 16-digit Google App Password kamu |
 | `SMTP_FROM` | `EventPass Official <daffaabdulj@gmail.com>` | Nama & alamat pengirim di inbox peserta |
 | `NEXT_PUBLIC_APP_URL` | `https://nama-project-kamu.vercel.app` | URL domain Vercel setelah deploy (agar link QR di email mengarah ke domain online) |
 
@@ -148,3 +148,26 @@ Setelah domain Vercel kamu aktif (misalnya `https://project-regostrations.vercel
    - Buka link `/e/nama-event` di HP (mode penyamaran/incognito) dan coba daftar menggunakan email pribadimu.
    - Pastikan E-Tiket QR Code masuk ke email dan fitur kamera **Scanner Hari-H** berjalan lancar di browser HP melalui koneksi HTTPS.
 
+
+## Impor dari Google Docs
+
+Masuk sebagai admin, pilih Data Peserta & ACC di event tujuan, lalu buka Impor dari Google Docs. Gunakan satu event dan satu tab utama per dokumen. Tulis detail sebelum tabel peserta. Contoh berikut juga berlaku untuk Tempel isi.
+
+```text
+Judul: Forum Industri
+Tanggal: 23 Desember 2026
+Waktu: 11.30–16.00 WIB
+Lokasi: Jakarta
+Deskripsi: Diskusi lintas industri
+
+Nama | Email | No HP | VIP | Nama Perusahaan
+Peserta Contoh | demo@example.org | 081234567890 | Tidak | PT Contoh
+```
+
+Gunakan judul kolom sesuai Form Builder. Periksa perubahan, kuota, baris yang dilewati dan jawaban wajib sebelum menyimpan. Impor hanya menambah peserta baru sebagai Pending dan memperbarui detail yang terbaca. Email lama, status, QR dan data check-in tidak diubah. Tidak ada pengiriman otomatis saat impor. Untuk mengambil revisi Google Docs, ulangi pratinjau dan simpan.
+
+### Dokumen privat
+
+Aktifkan Google Docs API di Google Cloud dan gunakan akun layanan khusus tanpa akses domain luas. Simpan JSON kredensial akun tersebut sebagai variabel server rahasia `GOOGLE_DOCS_SERVICE_ACCOUNT_JSON` di Vercel Production. Deploy ulang. Bagikan hanya dokumen yang diperlukan kepada client_email sebagai Viewer. Semua admin dashboard yang mengetahui tautannya dapat mengimpor dokumen yang dapat dibaca akun tersebut. Jangan masukkan kunci ke repo atau chat. Tanpa konfigurasi ini gunakan Tempel isi dan pertahankan izin privat.
+
+Pengujian parser menggunakan Node 24 dengan `node --test tests/docs-import.mjs`.

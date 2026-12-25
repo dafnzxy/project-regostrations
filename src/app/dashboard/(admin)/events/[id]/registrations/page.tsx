@@ -1,3 +1,4 @@
+import { DocsImport } from "./DocsImport";
 import { notFound } from "next/navigation";
 import { getEventById } from "@/actions/events";
 import { getEventRegistrations } from "@/actions/registrations";
@@ -84,6 +85,7 @@ export default async function EventRegistrationsPage({ params }: PageProps) {
         </div>
       </div>
 
+      <DocsImport eventId={event.id} title={event.title} />
       <RegistrationsClient
         eventId={event.id}
         eventSlug={event.slug}
