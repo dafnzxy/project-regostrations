@@ -38,6 +38,7 @@ export function RegistrationForm({
   const [error, setError] = useState<string | null>(null);
   const [successData, setSuccessData] = useState<{
     registrationId: string;
+    emailAccepted: boolean;
     qrToken: string;
     status: string;
     isVip: boolean;
@@ -107,6 +108,7 @@ export function RegistrationForm({
       } else {
         setSuccessData({
           registrationId: result.registrationId!,
+          emailAccepted: !!result.emailAccepted,
           qrToken: result.qrToken!,
           status: result.status!,
           isVip: result.isVip!,
@@ -144,7 +146,7 @@ export function RegistrationForm({
               <span>RSVP Otomatis Disetujui</span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Event ini menggunakan mode kirim otomatis. E-Ticket dengan QR Code unik telah diterbitkan untuk Anda.
+              {successData.emailAccepted ? "E-tiket telah diterima server email. Periksa inbox dan folder spam." : "Tiket sudah terbit, tetapi pengiriman email belum terkonfirmasi. Buka dan simpan tiket di bawah ini. Tidak perlu mendaftar ulang."}
             </p>
             <div className="mt-4">
               <Link

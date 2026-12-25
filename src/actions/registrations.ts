@@ -194,8 +194,9 @@ export async function registerParticipant(
   const { event, registration, isAutoSend, initialStatus, isVipRegistration } = result;
 
   // If auto-send is active, send RSVP email immediately
+  let emailAccepted = false;
   if (isAutoSend) {
-    await sendRsvpEmail({
+    const mail = await sendRsvpEmail({
       registrationId: registration.id,
       recipientEmail: registration.email,
       recipientName: registration.name,
@@ -206,7 +207,9 @@ export async function registerParticipant(
       customSubject: event.emailSubject,
       customBody: event.emailBody,
       senderName: event.title,
-    });
+    }).catch(() => ({success:false}));
+    emailAccepted = mail.success;
+
   }
 
   revalidatePath(`/e/${slug}`);
@@ -218,6 +221,7 @@ export async function registerParticipant(
   return {
     success: true,
     registrationId: registration.id,
+    emailAccepted,
     qrToken: initialStatus === "APPROVED" ? registration.qrToken : null,
     status: initialStatus,
     isVip: isVipRegistration,
@@ -321,7 +325,8 @@ export async function bulkApproveRegistrations(
     const id = ids[i];
     try {
       const result = await approveRegistration(id, adminName, templateOverride);
-      results.push({ id, success: true });
+      results.push({ id, success: result.emailResult.success, error: result.emailResult.error });
+      if (!result.emailResult.success) break;
 
       if (i < ids.length - 1) {
         console.log(`[BULK APPROVE] Waiting 8s before next email... (${i + 1}/${ids.length})`);
@@ -334,7 +339,7 @@ export async function bulkApproveRegistrations(
   }
 
   revalidatePath("/dashboard");
-  return { success: true, count: ids.length, results };
+  return { success: results.length === ids.length && results.every(r => r.success), count: results.filter(r => r.success).length, results };
 }
 
 export async function rejectRegistration(id: string) {
@@ -367,7 +372,8 @@ export async function deleteRegistration(id: string) {
 
 export async function resendRsvpEmail(
   id: string,
-  templateOverride?: { subject?: string; body?: string }
+  templateOverride?: { subject?: string; body?: string },
+  failedLogId?: string
 ) {
   await requireAdminAuth();
 
@@ -379,6 +385,8 @@ export async function resendRsvpEmail(
   if (!reg) throw new Error("Peserta tidak ditemukan");
 
   const res = await sendRsvpEmail({
+    resend:true,
+    failedLogId,
     registrationId: reg.id,
     recipientEmail: reg.email,
     recipientName: reg.name,
@@ -646,6 +654,8 @@ async function activate(id: string, data: {status: string; approvedBy?: string; 
     const target = await tx.registration.findUniqueOrThrow({ where: { id }, select: { eventId: true } });
     const event = await lockEvent(tx, target.eventId);
     const current = await tx.registration.findUniqueOrThrow({ where: { id } });
+    if (data.status === "APPROVED" && (current.status === "APPROVED" || current.status === "CHECKED_IN"))
+      return current;
     if (current.status === "REJECTED") await reserve(tx, event, current.isVip, true);
     return tx.registration.update({ where: { id }, data });
   });

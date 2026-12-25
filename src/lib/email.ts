@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import { readAccount, resolveAccount, deliver, smtpFailure, validAddress } from "./smtp";
 import { prisma } from "./prisma";
 import { generateQrDataUrl } from "./qr";
 import {
@@ -17,7 +17,8 @@ interface SendRsvpEmailParams {
   customSubject?: string | null;
   customBody?: string | null;
   senderName?: string;
-  senderEmail?: string;
+  resend?: boolean;
+  failedLogId?: string;
 }
 
 function escapeHtml(str: string): string {
@@ -43,46 +44,6 @@ function formatNaturalGmailHtml(text: string): string {
     .join("");
 }
 
-const MAX_RETRIES = 5;
-const BASE_DELAY_MS = 5000;
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-interface EmailError {
-  message?: string;
-}
-
-function isRateLimitError(error: EmailError): boolean {
-  const msg = error?.message || "";
-  return (
-    msg.includes("451") ||
-    msg.includes("4.7.1") ||
-    msg.toLowerCase().includes("ratelimit") ||
-    msg.toLowerCase().includes("rate limit") ||
-    msg.toLowerCase().includes("too many")
-  );
-}
-
-function isTransientError(error: EmailError): boolean {
-  const msg = error?.message || "";
-  return (
-    isRateLimitError(error) ||
-    msg.includes("421") ||
-    msg.includes("450") ||
-    msg.includes("451") ||
-    msg.includes("452") ||
-    msg.toLowerCase().includes("temporary") ||
-    msg.toLowerCase().includes("timeout")
-  );
-}
-
-function validateEmail(email: string): boolean {
-  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  return emailRegex.test(email.trim());
-}
-
 export async function sendRsvpEmail({
   registrationId,
   recipientEmail,
@@ -94,28 +55,9 @@ export async function sendRsvpEmail({
   customSubject,
   customBody,
   senderName,
-  senderEmail,
+  resend = false,
+  failedLogId,
 }: SendRsvpEmailParams) {
-  if (!validateEmail(recipientEmail)) {
-    console.error(`[EMAIL VALIDATION FAILED] Invalid email: ${recipientEmail}`);
-    const log = await prisma.emailLog.create({
-      data: {
-        registrationId,
-        recipient: recipientEmail,
-        subject: "Invalid recipient",
-        status: "FAILED",
-        error: `Format email tidak valid: ${recipientEmail}`,
-      },
-    });
-    return {
-      success: false,
-      logId: log.id,
-      error: `Format email tidak valid: ${recipientEmail}`,
-      isRealEmail: false,
-      recipientEmail,
-    };
-  }
-
   const formattedDate = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -180,149 +122,46 @@ export async function sendRsvpEmail({
     `[Personal QR Code Image Attached - Registration ID: ${qrToken}]`
   );
 
-  const log = await prisma.emailLog.create({
-    data: {
-      registrationId,
-      recipient: recipientEmail,
-      subject,
-      status: "QUEUED",
-    },
+  const log = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Registration" WHERE id = ${registrationId} FOR UPDATE`;
+    const reg = await tx.registration.findUnique({where:{id:registrationId},select:{status:true,email:true}});
+    if (!reg || !["APPROVED","CHECKED_IN"].includes(reg.status) || reg.email !== recipientEmail)
+      return {error:"Periksa status persetujuan dan alamat peserta."};
+    const latest = await tx.emailLog.findFirst({where:{registrationId},orderBy:{createdAt:"desc"}});
+    if (failedLogId && (reg.status !== "APPROVED" || latest?.status !== "FAILED" || latest.id !== failedLogId))
+      return {error:"Status sudah berubah. Segarkan daftar sebelum mengirim ulang."};
+    if (latest?.status==="QUEUED" && Date.now()-latest.createdAt.getTime()<120000)
+      return {error:"Pengiriman masih diproses. Jangan kirim ulang."};
+    if (!resend && latest && latest.status!=="FAILED")
+      return {error:"Pengiriman sebelumnya sudah tercatat. Periksa status sebelum kirim ulang."};
+    return tx.emailLog.create({data:{registrationId,recipient:recipientEmail,subject,status:"QUEUED"},select:{id:true}});
   });
+  if ("error" in log) return {success:false,isRealEmail:false,recipientEmail,error:log.error};
 
-  const dbSettings = await prisma.systemSetting.findUnique({
-    where: { id: "default" },
-  });
-
-  const rawHost = dbSettings?.smtpHost || process.env.SMTP_HOST || "";
-  const smtpHost = rawHost.includes("@gmail.com")
-    ? "smtp.gmail.com"
-    : rawHost.trim();
-  const smtpPort =
-    dbSettings?.smtpPort ||
-    (process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587);
-  const smtpUser = (dbSettings?.smtpUser || process.env.SMTP_USER || "").trim();
-  const smtpPass = (
-    dbSettings?.smtpPass ||
-    process.env.SMTP_PASS ||
-    ""
-  ).replace(/\s+/g, "");
-
-  let lastError: EmailError | undefined;
-  let attempt = 0;
-
-  while (attempt <= MAX_RETRIES) {
-    try {
-      const qrDataUrl = await generateQrDataUrl(qrToken);
-      const qrBase64Data = qrDataUrl.replace(/^data:image\/png;base64,/, "");
-      const qrBuffer = Buffer.from(qrBase64Data, "base64");
-
-      const isRealSmtp = Boolean(smtpHost && smtpUser && smtpPass);
-
-      if (isRealSmtp) {
-        const senderDomain = smtpUser.includes("@")
-          ? smtpUser.split("@")[1]
-          : "yorindoregistration.id";
-        const transporter = nodemailer.createTransport({
-          name: senderDomain,
-          host: smtpHost,
-          port: smtpPort,
-          secure: smtpPort === 465,
-          auth: {
-            user: smtpUser,
-            pass: smtpPass,
-          },
-        });
-
-        const htmlContent = `<div dir="ltr" style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #222222; max-width: 600px;">${mainContentHtml}</div>`;
-
-        const fromName = senderName || "Yorindo Communication";
-        const fromEmail = senderEmail || smtpUser;
-
-        await transporter.sendMail({
-          from: {
-            name: fromName,
-            address: fromEmail,
-          },
-          replyTo: fromEmail,
-          to: {
-            name: recipientName,
-            address: recipientEmail,
-          },
-          subject,
-          text: plainTextContent,
-          html: htmlContent,
-          attachments: [
-            {
-              filename: `QR-Code-${qrToken.slice(0, 8)}.png`,
-              content: qrBuffer,
-              contentType: "image/png",
-              contentDisposition: "inline",
-              cid: "qrcode_ticket",
-            },
-          ],
-        });
-
-        console.log(
-          `[REAL EMAIL DELIVERED] To: ${recipientEmail} | Subject: ${subject}`
-        );
-      } else {
-        console.log(
-          `[SIMULATED EMAIL LOGGED] To: ${recipientEmail} | Subject: ${subject}`
-        );
-        console.log(`[SIMULATED EMAIL LOGGED] Ticket URL: ${ticketUrl}`);
-      }
-
-      await prisma.emailLog.update({
-        where: { id: log.id },
-        data: {
-          status: "SENT",
-          sentAt: new Date(),
-        },
-      });
-
-      return {
-        success: true,
-        logId: log.id,
-        ticketUrl,
-        isRealEmail: isRealSmtp,
-        recipientEmail,
-      };
-    } catch (error) {
-      lastError = error as EmailError;
-      console.error(`Email send attempt ${attempt + 1}/${MAX_RETRIES + 1} failed:`, error);
-
-      if (attempt < MAX_RETRIES && isTransientError(lastError)) {
-        const baseDelay = BASE_DELAY_MS * Math.pow(2, attempt);
-        const jitter = Math.floor(Math.random() * 2000);
-        const delay = baseDelay + jitter;
-        console.log(`Retrying in ${delay}ms... (attempt ${attempt + 1}/${MAX_RETRIES})`);
-        await sleep(delay);
-        attempt++;
-        continue;
-      }
-      break;
-    }
+  let host="";
+  let accepted=false;
+  try {
+    const saved=await readAccount();
+    host=saved.smtpHost;
+    const account=resolveAccount(saved);
+    if (!validAddress(recipientEmail)) throw new Error("INVALID_RECIPIENT");
+    const qr=await generateQrDataUrl(qrToken);
+    await deliver(account,senderName||"Yorindo Communication",{
+      to:{name:recipientName,address:recipientEmail},subject,
+      text:plainTextContent+"\n\nE-Tiket: "+ticketUrl,
+      html:`<div style="font-family:Arial,sans-serif;max-width:600px">${mainContentHtml}<p><a href="${escapeHtml(ticketUrl)}">Buka e-tiket &amp; QR Code</a></p></div>`,
+      attachments:[{filename:"QR-Code.png",content:Buffer.from(qr.replace(/^data:image\/png;base64,/,""),"base64"),
+        contentType:"image/png",contentDisposition:"inline",cid:"qrcode_ticket"}],
+    });
+    accepted=true;
+    await prisma.emailLog.update({where:{id:log.id},data:{status:"SENT",sentAt:new Date()}});
+    return {success:true,isRealEmail:true,logId:log.id,recipientEmail,ticketUrl};
+  } catch(err) {
+    const error=accepted?"Server menerima email tetapi pencatatan gagal. Jangan kirim ulang.":
+      !validAddress(recipientEmail)?"Alamat email tidak valid.":smtpFailure(err,host);
+    const status=accepted||error.includes("belum dapat dipastikan")?"UNKNOWN":"FAILED";
+    console.error("RSVP SMTP",status,error);
+    await prisma.emailLog.update({where:{id:log.id},data:{status,error}}).catch(()=>console.error("RSVP log update failed"));
+    return {success:false,isRealEmail:false,error,logId:log.id,recipientEmail};
   }
-
-  const rawMsg = lastError?.message || "Unknown error sending email";
-  const isGmail = smtpHost.toLowerCase().includes("gmail");
-  const friendlyError =
-    isGmail && (rawMsg.includes("535") || rawMsg.includes("BadCredentials"))
-      ? "Gmail menolak password login biasa (Error 535). Harap gunakan 16-digit 'App Password' Google di menu Pengaturan Email & PIN."
-      : rawMsg;
-
-  await prisma.emailLog.update({
-    where: { id: log.id },
-    data: {
-      status: "FAILED",
-      error: friendlyError,
-    },
-  });
-  return {
-    success: false,
-    logId: log.id,
-    error: friendlyError,
-    isRealEmail: false,
-    recipientEmail,
-  };
 }

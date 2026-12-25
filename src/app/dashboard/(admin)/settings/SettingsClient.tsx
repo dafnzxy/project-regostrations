@@ -19,9 +19,7 @@ interface SettingsClientProps {
     smtpHost: string | null;
     smtpPort: number | null;
     smtpUser: string | null;
-    smtpPass: string | null;
-    smtpFrom: string | null;
-    adminPin: string | null;
+    hasPassword: boolean;
   };
 }
 
@@ -30,13 +28,9 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
   const [smtpHost, setSmtpHost] = useState(initialSettings.smtpHost || "");
   const [smtpPort, setSmtpPort] = useState(initialSettings.smtpPort || 465);
   const [smtpUser, setSmtpUser] = useState(initialSettings.smtpUser || "");
-  const [smtpPass, setSmtpPass] = useState(initialSettings.smtpPass || "");
-  const [smtpFrom, setSmtpFrom] = useState(
-    initialSettings.smtpFrom || "YORINDO registration <rsvp@yorindo.id>"
-  );
-
-  // Admin PIN state
-  const [adminPin, setAdminPin] = useState(initialSettings.adminPin || "123456");
+  const [smtpPass, setSmtpPass] = useState("");
+  const [adminPin, setAdminPin] = useState("");
+  const [stored, setStored] = useState(initialSettings.hasPassword);
 
   // Status & loading states
   const [saving, setSaving] = useState(false);
@@ -44,27 +38,21 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Test email state
-  const [testEmail, setTestEmail] = useState(smtpUser || "daffaabdulj@gmail.com");
+  const [testEmail, setTestEmail] = useState(smtpUser || "");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     success: boolean;
     message: string;
   } | null>(null);
 
-  const applyHostingerPreset = () => {
-    setSmtpHost("smtp.hostinger.com");
-    setSmtpPort(465);
-    if (smtpUser) {
-      setSmtpFrom(`Yorindo Communication <${smtpUser}>`);
+  const preset = (host:string) => {
+    if (smtpHost !== host) {
+      setSmtpPass("");
+      setSmtpUser("");
     }
-  };
-
-  const applyGmailPreset = () => {
-    setSmtpHost("smtp.gmail.com");
+    setSmtpHost(host);
     setSmtpPort(465);
-    if (!smtpFrom && smtpUser) {
-      setSmtpFrom(`Panitia Event <${smtpUser}>`);
-    }
+    setTestResult(null);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -74,14 +62,18 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
     setSaveError(null);
 
     try {
-      await updateSystemSettings({
+      const response = await updateSystemSettings({
         smtpHost,
         smtpPort: Number(smtpPort),
         smtpUser,
         smtpPass,
-        smtpFrom,
         adminPin,
       });
+      if (response.error) { setSaveError(response.error); return; }
+      setStored(true);
+      setSmtpPass("");
+      setAdminPin("");
+      setTestResult(null);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err: any) {
@@ -100,17 +92,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
     setTestResult(null);
 
     try {
-      // First save settings so the test uses current inputs
-      await updateSystemSettings({
-        smtpHost,
-        smtpPort: Number(smtpPort),
-        smtpUser,
-        smtpPass,
-        smtpFrom,
-        adminPin,
-      });
-
-      const res = await testSmtpConnection(testEmail);
+      const res = await testSmtpConnection(testEmail,{smtpHost,smtpPort,smtpUser,smtpPass});
       setTestResult(res);
     } catch (e: any) {
       setTestResult({
@@ -139,7 +121,15 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
       )}
 
       {/* SMTP Email Configuration */}
-      <form onSubmit={handleSave} className="p-6 sm:p-8 rounded-3xl liquid-glass space-y-6">
+      <div className="rounded-2xl bg-blue-50 p-5 text-sm text-blue-950 space-y-2">
+        <strong>Aktifkan email e-tiket</strong>
+        <ol className="list-decimal pl-5 space-y-1">
+          <li>Pilih penyedia, isi akun pengirim dan sandi.</li>
+          <li>Kirim tes di bawah. Setelah email masuk, simpan pengaturan.</li>
+          <li>Di Edit Info &amp; Banner, pilih Auto-Send agar pendaftar langsung disetujui dan mendapat tiket. Pilih Manual jika tiket harus menunggu ACC.</li>
+        </ol>
+      </div>
+      <form onChange={()=>setTestResult(null)} onSubmit={handleSave} className="p-6 sm:p-8 rounded-3xl liquid-glass space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#17449A]/10 border border-[#17449A]/20 flex items-center justify-center text-[#17449A] shadow-xs">
@@ -156,7 +146,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={applyHostingerPreset}
+              onClick={() => preset("smtp.hostinger.com")}
               className="px-3.5 py-2 rounded-xl bg-[#17449A]/10 hover:bg-[#17449A]/15 border border-[#17449A]/20 text-[#17449A] text-xs font-bold flex items-center gap-1.5 w-fit cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#17449A]" />
@@ -165,7 +155,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
 
             <button
               type="button"
-              onClick={applyGmailPreset}
+              onClick={() => preset("smtp.gmail.com")}
               className="px-3.5 py-2 rounded-xl liquid-pill text-slate-700 hover:text-[#17449A] text-xs font-bold flex items-center gap-1.5 w-fit cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-slate-700" />
@@ -230,10 +220,10 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
             </label>
             <input
               type="password"
-              required
+              autoComplete="new-password"
               value={smtpPass}
               onChange={(e) => setSmtpPass(e.target.value)}
-              placeholder="Password email Hostinger / App Password Gmail"
+              placeholder={stored ? "Kosongkan untuk memakai sandi tersimpan" : "Sandi mailbox atau App Password Gmail"}
               className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs font-mono"
             />
             <p className="text-[11px] text-slate-500 mt-1">
@@ -243,19 +233,13 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
 
           <div className="sm:col-span-2">
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Nama & Email Pengirim (Sender Header)
+              Alamat pengirim otomatis mengikuti akun SMTP
             </label>
-            <input
-              type="text"
-              value={smtpFrom}
-              onChange={(e) => setSmtpFrom(e.target.value)}
-              placeholder="Panitia Event <emailanda@domain.com>"
-              className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs"
-            />
+            <p className="text-sm break-all">{smtpUser || "Isi email pengirim terlebih dahulu"}</p>
           </div>
         </div>
 
-        {/* Instructions banner */}
+        {smtpHost === "smtp.gmail.com" && (
         <div className="p-4 rounded-2xl liquid-card space-y-2">
           <div className="font-bold text-[#17449A] text-xs flex items-center gap-1.5">
             <HelpCircle className="w-4 h-4 text-[#17449A]" />
@@ -270,6 +254,8 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           </ol>
         </div>
 
+        )}
+        {smtpHost === "smtp.hostinger.com" && <p className="rounded-xl bg-slate-50 p-4 text-xs">Jika muncul kode 554 dan pengiriman dinonaktifkan, periksa mailbox di <a href="https://hpanel.hostinger.com/emails" target="_blank" rel="noopener noreferrer" className="underline">hPanel Hostinger</a>. Tes lagi setelah penyedia mengaktifkan pengiriman.</p>}
         {/* PIN Security Section */}
         <div className="pt-6 border-t border-slate-200/80 space-y-4">
           <div className="flex items-center gap-3">
@@ -286,10 +272,10 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
 
           <div className="max-w-xs">
             <input
-              type="text"
+              type="password" autoComplete="new-password"
               value={adminPin}
               onChange={(e) => setAdminPin(e.target.value)}
-              placeholder="Contoh: 123456"
+              placeholder="Kosongkan jika PIN tetap"
               className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs font-mono font-bold tracking-widest"
             />
           </div>
@@ -299,7 +285,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
         <div className="pt-4 border-t border-slate-200/80 flex items-center justify-end">
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || testing}
             className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-[#17449A] hover:bg-[#12367B] shadow-lg shadow-[#17449A]/25 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {saving ? (
@@ -319,7 +305,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           <span>Uji Coba Pengiriman Email Nyata</span>
         </h3>
         <p className="text-xs text-slate-600 leading-relaxed">
-          Kirimkan email uji coba ke alamat Anda untuk memastikan konfigurasi SMTP di atas sudah aktif dan mampu menjangkau inbox secara langsung.
+          Tes memakai isian di atas tanpa menyimpan perubahan atau mengubah PIN.
         </p>
 
         {testResult && (
@@ -343,7 +329,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           <input
             type="email"
             value={testEmail}
-            onChange={(e) => setTestEmail(e.target.value)}
+            onChange={(e) => {setTestResult(null);setTestEmail(e.target.value)}}
             placeholder="Masukkan email penerima (contoh: daffaabdulj@gmail.com)"
             className="w-full sm:flex-1 px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs"
           />
@@ -351,7 +337,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           <button
             type="button"
             onClick={handleTestEmail}
-            disabled={testing || !testEmail}
+            disabled={testing || saving || !testEmail}
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {testing ? (

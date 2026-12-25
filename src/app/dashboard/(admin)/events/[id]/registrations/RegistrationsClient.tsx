@@ -11,7 +11,6 @@ import {
 } from "@/components/RegistrationSectorChart";
 import {
   approveRegistration,
-  bulkApproveRegistrations,
   rejectRegistration,
   deleteRegistration,
   resendRsvpEmail,
@@ -66,6 +65,7 @@ interface RegistrationWithLogs {
   emailLogs?: {
     id: string;
     status: string;
+    error?: string | null;
     sentAt: Date | null;
   }[];
 }
@@ -261,19 +261,7 @@ export function RegistrationsClient({
       }
 
       setShowEmailModal(false);
-      if (res?.isRealEmail) {
-        alert(
-          `✓ E-Tiket & QR Code berhasil dikirim ke kotak masuk ${emailModalTarget.email}!`
-        );
-      } else if (res?.error) {
-        alert(
-          `✓ Peserta Disetujui & E-Tiket Terbit!\n\nNamun pengiriman SMTP otomatis gagal karena: ${res.error}\n\nTips: Gmail mewajibkan 16-digit "App Password" (bukan password login biasa) di menu Pengaturan Email & PIN, ATAU gunakan tombol "Buka di Gmail Web" pada menu Kirim Tiket.`
-        );
-      } else {
-        alert(
-          `✓ E-Tiket telah diterbitkan untuk ${emailModalTarget.name}!\n\nCatatan: Pengiriman email masih dalam mode simulasi karena SMTP belum diatur. Anda dapat mengisi App Password Gmail di menu "Pengaturan Email & PIN" agar email langsung masuk ke inbox peserta.`
-        );
-      }
+      alert(res?.success ? "Server email menerima e-tiket untuk " + emailModalTarget.email : "Pengiriman belum berhasil. " + (res?.error || "Periksa pengaturan email."));
       router.refresh();
     } catch (e: any) {
       alert("Gagal mengirim tiket: " + e.message);
@@ -313,15 +301,7 @@ export function RegistrationsClient({
         subject: emailSubject,
         body: emailBody,
       });
-      if (res.emailResult?.isRealEmail) {
-        alert(
-          `✓ Peserta Berhasil Disetujui (ACC)!\n\nEmail E-Tiket beserta QR Code telah dikirimkan langsung ke kotak masuk ${res.emailResult.recipientEmail}.`
-        );
-      } else {
-        alert(
-          `✓ Peserta Berhasil Disetujui (ACC)!\n\nCatatan: E-Tiket telah terbit, namun email masih dalam mode simulasi (karena akun SMTP belum dimasukkan). Buka menu "Pengaturan Email & PIN" di dashboard jika ingin RSVP terkirim langsung ke kotak masuk Gmail peserta!`
-        );
-      }
+      alert(res.emailResult.success ? "Peserta disetujui. Server menerima email e-tiket." : "Peserta disetujui. " + res.emailResult.error);
       router.refresh();
     } catch (e: any) {
       alert("Gagal menyetujui: " + e.message);
@@ -330,27 +310,37 @@ export function RegistrationsClient({
     }
   };
 
-  const handleBulkApprove = async () => {
-    if (selectedIds.length === 0) return;
-    if (
-      !confirm(
-        `Setujui ${selectedIds.length} peserta terpilih sekaligus dan kirim E-Tiket QR Code sesuai template aktif?`
-      )
-    )
-      return;
-
-    setLoadingAction("bulk_approve");
+  const pendingSelection = filtered.filter(r => selectedIds.includes(r.id) && r.status === "PENDING");
+  const failedSelection = filtered.filter(r => selectedIds.includes(r.id) && r.status === "APPROVED" && r.emailLogs?.[0]?.status === "FAILED");
+  const [batch, setBatch] = useState("");
+  const handleBatch = async (retry: boolean) => {
+    const targets = retry ? failedSelection : pendingSelection;
+    if (batch || !targets.length) return;
+    const action = retry ? "Kirim ulang e-tiket yang gagal" : "Setujui dan kirim e-tiket";
+    if (!confirm(action + " untuk " + targets.length + " peserta yang dipilih? Biarkan halaman terbuka. Proses berhenti jika pengiriman gagal.")) return;
+    let sent = 0;
+    let failure = "";
     try {
-      await bulkApproveRegistrations(selectedIds, "Admin", {
-        subject: emailSubject,
-        body: emailBody,
-      });
+      for (const row of targets) {
+        setBatch("Mengirim " + (sent + 1) + " dari " + targets.length);
+        const template = { subject: emailSubject, body: emailBody };
+        const result = retry
+          ? await resendRsvpEmail(row.id, template, row.emailLogs![0].id)
+          : (await approveRegistration(row.id, "Admin", template)).emailResult;
+        if (!result.success) {
+          failure = result.error || "Periksa status pengiriman.";
+          break;
+        }
+        sent++;
+        if (sent < targets.length) await new Promise(resolve => setTimeout(resolve,8000));
+      }
+    } catch {
+      failure = "Proses terhenti. Periksa status email sebelum melanjutkan.";
+    } finally {
+      setBatch("");
       setSelectedIds([]);
       router.refresh();
-    } catch (e: any) {
-      alert("Gagal approve massal: " + e.message);
-    } finally {
-      setLoadingAction(null);
+      alert("Diterima server: " + sent + " dari " + targets.length + ". " + failure);
     }
   };
 
@@ -568,18 +558,24 @@ export function RegistrationsClient({
             <>
               <button
                 type="button"
-                onClick={handleBulkApprove}
-                disabled={loadingAction === "bulk_approve"}
+                onClick={() => handleBatch(false)}
+                disabled={!!batch || pendingSelection.length === 0}
                 className="col-span-2 sm:col-span-1 px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
               >
-                {loadingAction === "bulk_approve" ? (
+                {batch ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>ACC & Kirim ({selectedIds.length})</span>
+                <span>{batch || ("ACC & Kirim (" + pendingSelection.length + ")")}</span>
               </button>
 
+              {!!failedSelection.length && (
+                <button type="button" disabled={!!batch} onClick={() => handleBatch(true)}
+                  className="rounded-xl bg-amber-100 text-amber-900 text-xs font-bold px-3 py-2 disabled:opacity-50">
+                  Kirim ulang yang gagal ({failedSelection.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowPrintLabelsModal(true)}
@@ -732,6 +728,7 @@ export function RegistrationsClient({
                         }`}
                       >
                         {emailLog.status === "SENT" ? "TERKIRIM" : emailLog.status}
+                        {emailLog.error && <span className="block max-w-60 whitespace-normal text-xs font-normal">{emailLog.error}</span>}
                       </span>
                     ) : (
                       <span className="text-slate-400">Belum dikirim</span>
@@ -975,6 +972,7 @@ export function RegistrationsClient({
                             {emailLog.status === "SENT"
                               ? "TERKIRIM"
                               : emailLog.status}
+                            {emailLog.error && <span className="block max-w-60 whitespace-normal text-xs font-normal">{emailLog.error}</span>}
                           </span>
                         ) : (
                           <span className="text-slate-400 text-[11px] font-medium">
