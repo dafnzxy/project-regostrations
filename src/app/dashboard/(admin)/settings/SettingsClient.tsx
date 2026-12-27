@@ -30,7 +30,9 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
   const [smtpUser, setSmtpUser] = useState(initialSettings.smtpUser || "");
   const [smtpPass, setSmtpPass] = useState("");
   const [adminPin, setAdminPin] = useState("");
-  const [stored, setStored] = useState(initialSettings.hasPassword);
+  const [saved, setSaved] = useState(initialSettings);
+  const stored = saved.hasPassword && saved.smtpHost === smtpHost.trim().toLowerCase()
+    && saved.smtpUser === smtpUser.trim() && saved.smtpPort === smtpPort;
 
   // Status & loading states
   const [saving, setSaving] = useState(false);
@@ -46,6 +48,8 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
   } | null>(null);
 
   const preset = (host:string) => {
+    setSaveSuccess(false);
+    setSaveError(null);
     if (smtpHost !== host) {
       setSmtpPass("");
       setSmtpUser("");
@@ -70,12 +74,12 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
         adminPin,
       });
       if (response.error) { setSaveError(response.error); return; }
-      setStored(true);
+      setSaved({ smtpHost: smtpHost.trim().toLowerCase(), smtpUser: smtpUser.trim(), smtpPort, hasPassword: true });
       setSmtpPass("");
       setAdminPin("");
       setTestResult(null);
       setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
+
     } catch (err: any) {
       setSaveError(err?.message || "Gagal menyimpan pengaturan.");
     } finally {
@@ -129,7 +133,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           <li>Di Edit Info &amp; Banner, pilih Auto-Send agar pendaftar langsung disetujui dan mendapat tiket. Pilih Manual jika tiket harus menunggu ACC.</li>
         </ol>
       </div>
-      <form onChange={()=>setTestResult(null)} onSubmit={handleSave} className="p-6 sm:p-8 rounded-3xl liquid-glass space-y-6">
+      <form onChange={() => { setTestResult(null); setSaveSuccess(false); setSaveError(null); }} onSubmit={handleSave} className="p-6 sm:p-8 rounded-3xl liquid-glass space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#17449A]/10 border border-[#17449A]/20 flex items-center justify-center text-[#17449A] shadow-xs">
@@ -221,13 +225,20 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
             <input
               type="password"
               autoComplete="new-password"
+              required={!stored}
+              aria-describedby="smtp-password-status"
               value={smtpPass}
               onChange={(e) => setSmtpPass(e.target.value)}
               placeholder={stored ? "Kosongkan untuk memakai sandi tersimpan" : "Sandi mailbox atau App Password Gmail"}
               className="w-full px-3.5 py-2.5 rounded-xl liquid-input text-slate-900 text-xs font-mono"
             />
             <p className="text-[11px] text-slate-500 mt-1">
-              Untuk Hostinger gunakan password mailbox langsung; untuk Gmail wajib 16-karakter App Password.
+              Gunakan sandi email Hostinger atau App Password Gmail.
+            </p>
+            <p id="smtp-password-status" role="status" className={`mt-2 text-xs font-semibold break-words ${stored && !smtpPass ? "text-emerald-800" : "text-amber-800"}`}>
+              {smtpPass ? "Sandi baru belum disimpan." : stored
+                ? <>Sandi tersimpan untuk {saved.smtpUser}. Kolom sengaja dikosongkan. Isi hanya untuk mengganti sandi.</>
+                : "Masukkan sandi untuk akun dan server ini."}
             </p>
           </div>
 
@@ -281,7 +292,8 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           </div>
         </div>
 
-        {/* Save button */}
+        {saveSuccess && <p role="status" className="text-sm text-emerald-800 font-semibold break-words">Pengaturan tersimpan untuk {saved.smtpUser}. Sandi tetap tersimpan meski kolom kosong.</p>}
+        {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
         <div className="pt-4 border-t border-slate-200/80 flex items-center justify-end">
           <button
             type="submit"
