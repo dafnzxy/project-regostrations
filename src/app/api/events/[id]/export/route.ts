@@ -141,6 +141,7 @@ export async function GET(request: NextRequest, context: RouteParams) {
       { header: "Disetujui Oleh", width: 20 },
       { header: "Waktu Disetujui (ACC)", width: 24 },
       { header: "Waktu Check-In Hari-H", width: 24 },
+      { header: "VIP", width: 12 },
     ];
 
     const lastColLetter = colIndexToLetter(columns.length - 1);
@@ -216,6 +217,7 @@ export async function GET(request: NextRequest, context: RouteParams) {
         { value: reg.approvedBy || "-", style: rowStyle },
         { value: formatDateTimeId(reg.approvedAt), style: rowStyle },
         { value: formatDateTimeId(reg.checkedInAt), style: rowStyle },
+        { value: reg.isVip ? "Ya" : "Tidak", style: rowStyle },
       ];
     });
 
@@ -362,4 +364,3 @@ export async function GET(request: NextRequest, context: RouteParams) {
     );
   }
 }
-

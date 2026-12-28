@@ -1,10 +1,17 @@
 import { privateDoc } from "./docs-private";
 import { documentId, extract, ImportError } from "./docs-import";
 
-export type Source = { kind: "link" | "paste"; value: string };
+export type Source = { kind: "link" | "paste" | "excel"; value: string };
 export async function readSource(source: Source) {
   if (!source || typeof source.value !== "string" || !source.value.trim())
     throw new ImportError("Masukkan link atau isi dokumen.");
+  if (source.kind === "excel") {
+    const lines: unknown = JSON.parse(source.value);
+    if (!Array.isArray(lines) || !lines.every(row => Array.isArray(row) &&
+        row.length <= 100 && row.every(v => typeof v === "string")))
+      throw new ImportError("Format data Excel tidak valid.");
+    return (lines as string[][]).map(row => row.map(v => v.trim()));
+  }
   if (source.kind === "paste") {
     if (source.value.length > 200000)
       throw new ImportError("Tempel maksimal 200.000 karakter.");

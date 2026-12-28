@@ -153,6 +153,7 @@ export function plan(
     isVip: boolean;
   }[] = [];
   const seen = new Set(existing.map((x) => x.email.trim().toLowerCase()));
+  const inFile = new Set<string>();
   let header: string[] = [];
   const names = ["nama", "namalengkap", "namapeserta", "name", "fullname"];
   const emails = [
@@ -177,6 +178,11 @@ export function plan(
     "nomorwhatsapp",
     "nowhatsapp",
     "phonewhatsapp",
+    "nowhatsapphp",
+    "nomorwhatsapphp",
+    "nomortelepon",
+    "nohandphone",
+    "phonenumber",
   ];
   const reserved = [
     ...names,
@@ -262,7 +268,7 @@ export function plan(
       continue;
     }
     if (seen.has(email)) {
-      skip("email sudah ada");
+      skip(inFile.has(email) ? "email berulang dalam file" : "email sudah ada");
       continue;
     }
     const flag = key(get(["vip", "isvip"]));
@@ -298,6 +304,7 @@ export function plan(
       skip("periksa isian " + (bad || "form"));
       continue;
     }
+    inFile.add(email);
     seen.add(email);
     rows.push({
       name,

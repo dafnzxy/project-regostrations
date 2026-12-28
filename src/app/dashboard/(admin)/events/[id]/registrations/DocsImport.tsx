@@ -4,6 +4,8 @@ import { useState } from "react";
 import { FileInput, ChevronDown } from "lucide-react";
 import { importDocs } from "@/actions/docs-import";
 
+import { readExcel } from "@/lib/excel-import";
+
 type Result = Awaited<ReturnType<typeof importDocs>>;
 const names: Record<string, string> = {
   title: "Judul",
@@ -27,7 +29,25 @@ export function DocsImport({
   eventId: string;
   title: string;
 }) {
-  const [paste, setPaste] = useState(false);
+  const [mode, setMode] = useState(0);
+  const excel = mode === 2;
+  const [sheet, setSheet] = useState("");
+  async function upload(file?: File) {
+    setValue("");
+    setSheet("");
+    setResult(undefined);
+    if (!file) return;
+    setBusy(true);
+    try {
+      const data = await readExcel(file);
+      setSheet(data.sheet || "");
+      setValue(JSON.stringify(data.lines));
+    } catch (e) {
+      setResult({ kind: "error", message: e instanceof Error ? e.message : "Periksa file Excel." });
+    } finally {
+      setBusy(false);
+    }
+  }
   const [value, setValue] = useState("");
   const [details, setDetails] = useState(true);
   const [people, setPeople] = useState(true);
@@ -40,9 +60,9 @@ export function DocsImport({
     try {
       const res = await importDocs(
         eventId,
-        { kind: paste ? "paste" : "link", value },
-        details,
-        people,
+        { kind: excel ? "excel" : mode === 1 ? "paste" : "link", value },
+        !excel && details,
+        excel || people,
         digest,
       );
       setResult(res);
@@ -63,7 +83,7 @@ export function DocsImport({
     <details className="liquid-glass rounded-3xl text-sm text-slate-800">
       <summary className="flex cursor-pointer items-center gap-2 p-5 font-bold text-[#17449A]">
         <FileInput size={18} />
-        Impor dari Google Docs
+        Impor peserta dari Excel atau Google Docs
         <ChevronDown className="ml-auto" size={16} />
       </summary>
       <div className="space-y-4 px-5 pb-5">
@@ -71,21 +91,22 @@ export function DocsImport({
           Tujuan <strong>{title}</strong>
         </p>
         <fieldset disabled={busy} className="space-y-3">
-          <div className="flex gap-2">
-            {["Link Google Docs", "Tempel isi"].map((label, i) => (
+          <div className="flex flex-wrap gap-2">
+            {["Link Google Docs", "Tempel isi", "Excel (.xlsx)"].map((label, i) => (
               <button
                 type="button"
                 key={label}
-                aria-pressed={paste === !!i}
+                aria-pressed={mode === i}
                 className={
                   "rounded-xl px-3 py-2 font-semibold " +
-                  (paste === !!i
+                  (mode === i
                     ? "bg-blue-100 text-blue-900"
                     : "text-slate-600")
                 }
                 onClick={() => {
-                  if (paste !== !!i) {
-                    setPaste(!!i);
+                  if (mode !== i) {
+                    setMode(i);
+                    setSheet("");
                     setValue("");
                     setResult(undefined);
                   }
@@ -95,7 +116,17 @@ export function DocsImport({
               </button>
             ))}
           </div>
-          {paste ? (
+          {excel ? (
+            <div className="space-y-2">
+              <p>Gunakan kolom <strong>Nama</strong> dan <strong>Email</strong>. No HP dan VIP (Ya/Tidak) opsional. Samakan kolom tambahan dengan label formulir. Simpan nomor HP sebagai teks.</p>
+              <p className="text-xs">Pilih laporan Yorindo atau file .xlsx hingga 5 MB dan 1.200 baris. Sistem membaca lembar Data Peserta atau lembar pertama. Tanpa kolom VIP, peserta baru masuk sebagai reguler.</p>
+              <input type="file" accept=".xlsx" aria-label="File Excel peserta"
+                className="block w-full rounded-xl bg-white p-3 file:mr-3 file:font-semibold file:text-blue-900"
+                onChange={e => upload(e.currentTarget.files?.[0])} />
+              {sheet && <p>Lembar terpilih <strong>{sheet}</strong></p>}
+              <p className="text-xs">Email yang sudah ada di event ini atau berulang dalam file dilewati. Hanya kemunculan valid pertama yang diambil.</p>
+            </div>
+          ) : mode === 1 ? (
             <textarea
               aria-label="Isi dokumen"
               className="w-full bg-white rounded-xl border border-slate-300 p-3"
@@ -121,6 +152,7 @@ export function DocsImport({
               }}
             />
           )}
+          {!excel && <>
           <p className="text-xs text-slate-600">
             Dokumen privat perlu akses Viewer untuk akun layanan Google. Jika
             belum tersedia, gunakan Tempel isi. Jangan buka akses publik untuk
@@ -161,13 +193,14 @@ export function DocsImport({
               Daftar peserta
             </label>
           </div>
+          </>}
           <p className="text-xs">
             Kuota otomatis bertambah sesuai kebutuhan saat disimpan. Peserta baru berstatus Pending. Data peserta lama tidak ditimpa.
             Tidak ada email atau WhatsApp yang dikirim.
           </p>
           <button
             type="button"
-            disabled={!value.trim() || (!details && !people) || busy}
+            disabled={!value.trim() || (!excel && !details && !people) || busy}
             className={button}
             onClick={() => run()}
           >
@@ -193,6 +226,7 @@ export function DocsImport({
               {preview.changes.length} perubahan detail · {preview.rows.length}{" "}
               peserta baru
             </h3>
+            {excel && <p className="text-sm">Duplikat dilewati <strong>{preview.warnings.filter(w => w.endsWith(" — email sudah ada") || w.endsWith(" — email berulang dalam file")).length}</strong></p>}
             {preview.changes.map((c) => (
               <div key={c.key} className="bg-white rounded-xl p-3 break-words">
                 <strong>{names[c.key]}</strong>
@@ -265,7 +299,7 @@ export function DocsImport({
               </button>
             ) : (
               <p>
-                Tidak ada perubahan yang bisa disimpan. Periksa contoh format.
+                Tidak ada data baru yang bisa disimpan. Periksa keterangan di atas.
               </p>
             )}
           </div>
